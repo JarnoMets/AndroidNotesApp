@@ -1,0 +1,498 @@
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+use tauri::State;
+
+pub struct ApiState {
+    pub base_url: Mutex<String>,
+    pub token: Mutex<Option<String>>,
+}
+
+impl ApiState {
+    pub fn new(base_url: String) -> Self {
+        Self {
+            base_url: Mutex::new(base_url),
+            token: Mutex::new(None),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub email: String,
+    pub name: String,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AuthResponse {
+    pub token: String,
+    pub user: User,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Note {
+    pub id: String,
+    pub user_id: String,
+    pub folder_id: Option<String>,
+    pub title: String,
+    pub description: String,
+    pub content: String,
+    pub position: i32,
+    pub is_important: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct NoteWithAttachments {
+    #[serde(flatten)]
+    pub note: Note,
+    pub attachments: Vec<NoteAttachment>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct NoteAttachment {
+    pub id: String,
+    pub note_id: String,
+    pub filename: String,
+    pub original_filename: String,
+    pub mime_type: String,
+    pub size: i64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct NoteFolder {
+    pub id: String,
+    pub user_id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub position: i32,
+    pub is_important: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct NotesTree {
+    pub folders: Vec<NoteFolder>,
+    pub notes: Vec<Note>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ApiError {
+    pub error: String,
+}
+
+fn get_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn get_base_url(state: &State<ApiState>) -> Result<String, String> {
+    state.base_url.lock().map_err(|e| e.to_string()).map(|u| u.clone())
+}
+
+fn get_auth_header(state: &State<ApiState>) -> Option<String> {
+    state.token.lock().ok()?.clone()
+}
+
+#[tauri::command]
+pub fn set_api_url(state: State<ApiState>, url: String) -> Result<(), String> {
+    let mut base_url = state.base_url.lock().map_err(|e| e.to_string())?;
+    *base_url = url;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_api_url(state: State<ApiState>) -> Result<String, String> {
+    let base_url = state.base_url.lock().map_err(|e| e.to_string())?;
+    Ok(base_url.clone())
+}
+
+#[tauri::command]
+pub async fn login(state: State<'_, ApiState>, email: String, password: String) -> Result<AuthResponse, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    
+    let response = client
+        .post(format!("{}/auth/login", base_url))
+        .json(&serde_json::json!({
+            "email": email,
+            "password": password
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        let auth: AuthResponse = response.json().await.map_err(|e| e.to_string())?;
+        // Store token
+        let mut token = state.token.lock().map_err(|e| e.to_string())?;
+        *token = Some(auth.token.clone());
+        Ok(auth)
+    } else {
+        let error: ApiError = response.json().await.unwrap_or(ApiError { error: "Login failed".to_string() });
+        Err(error.error)
+    }
+}
+
+#[tauri::command]
+pub async fn register(state: State<'_, ApiState>, email: String, password: String, name: String) -> Result<AuthResponse, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    
+    let response = client
+        .post(format!("{}/auth/register", base_url))
+        .json(&serde_json::json!({
+            "email": email,
+            "password": password,
+            "name": name
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        let auth: AuthResponse = response.json().await.map_err(|e| e.to_string())?;
+        let mut token = state.token.lock().map_err(|e| e.to_string())?;
+        *token = Some(auth.token.clone());
+        Ok(auth)
+    } else {
+        let error: ApiError = response.json().await.unwrap_or(ApiError { error: "Registration failed".to_string() });
+        Err(error.error)
+    }
+}
+
+#[tauri::command]
+pub async fn google_auth(state: State<'_, ApiState>, id_token: String) -> Result<AuthResponse, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    
+    let response = client
+        .post(format!("{}/auth/google/mobile", base_url))
+        .json(&serde_json::json!({
+            "id_token": id_token
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        let auth: AuthResponse = response.json().await.map_err(|e| e.to_string())?;
+        let mut token = state.token.lock().map_err(|e| e.to_string())?;
+        *token = Some(auth.token.clone());
+        Ok(auth)
+    } else {
+        let error: ApiError = response.json().await.unwrap_or(ApiError { error: "Google authentication failed".to_string() });
+        Err(error.error)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GoogleAuthUrlResponse {
+    pub url: String,
+}
+
+#[tauri::command]
+pub async fn get_google_auth_url(state: State<'_, ApiState>) -> Result<String, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    
+    let response = client
+        .get(format!("{}/auth/google/url", base_url))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        let data: GoogleAuthUrlResponse = response.json().await.map_err(|e| e.to_string())?;
+        Ok(data.url)
+    } else {
+        Err("Failed to get Google auth URL".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn google_auth_code(state: State<'_, ApiState>, code: String) -> Result<AuthResponse, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    
+    let response = client
+        .post(format!("{}/auth/google", base_url))
+        .json(&serde_json::json!({
+            "code": code
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        let auth: AuthResponse = response.json().await.map_err(|e| e.to_string())?;
+        let mut token = state.token.lock().map_err(|e| e.to_string())?;
+        *token = Some(auth.token.clone());
+        Ok(auth)
+    } else {
+        let error: ApiError = response.json().await.unwrap_or(ApiError { error: "Google authentication failed".to_string() });
+        Err(error.error)
+    }
+}
+
+#[tauri::command]
+pub async fn get_notes_tree(state: State<'_, ApiState>) -> Result<NotesTree, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .get(format!("{}/notes/tree", base_url))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to fetch notes tree".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn get_note(state: State<'_, ApiState>, id: String) -> Result<NoteWithAttachments, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .get(format!("{}/notes/{}", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to fetch note".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn create_note(
+    state: State<'_, ApiState>,
+    title: String,
+    folder_id: Option<String>,
+    content: Option<String>,
+    description: Option<String>,
+) -> Result<Note, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .post(format!("{}/notes", base_url))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&serde_json::json!({
+            "title": title,
+            "folder_id": folder_id,
+            "content": content,
+            "description": description
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to create note".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn update_note(
+    state: State<'_, ApiState>,
+    id: String,
+    title: Option<String>,
+    folder_id: Option<String>,
+    content: Option<String>,
+    description: Option<String>,
+    position: Option<i32>,
+    is_important: Option<bool>,
+) -> Result<Note, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let mut body = serde_json::Map::new();
+    if let Some(t) = title { body.insert("title".to_string(), serde_json::Value::String(t)); }
+    if let Some(f) = folder_id { body.insert("folder_id".to_string(), serde_json::Value::String(f)); }
+    if let Some(c) = content { body.insert("content".to_string(), serde_json::Value::String(c)); }
+    if let Some(d) = description { body.insert("description".to_string(), serde_json::Value::String(d)); }
+    if let Some(p) = position { body.insert("position".to_string(), serde_json::Value::Number(p.into())); }
+    if let Some(i) = is_important { body.insert("is_important".to_string(), serde_json::Value::Bool(i)); }
+    
+    let response = client
+        .put(format!("{}/notes/{}", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to update note".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn delete_note(state: State<'_, ApiState>, id: String) -> Result<(), String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .delete(format!("{}/notes/{}", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err("Failed to delete note".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn move_note(state: State<'_, ApiState>, id: String, folder_id: Option<String>, position: i32) -> Result<Note, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .post(format!("{}/notes/{}/move", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&serde_json::json!({
+            "folder_id": folder_id,
+            "position": position
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to move note".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn create_folder(state: State<'_, ApiState>, name: String, parent_id: Option<String>) -> Result<NoteFolder, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .post(format!("{}/folders", base_url))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&serde_json::json!({
+            "name": name,
+            "parent_id": parent_id
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to create folder".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn update_folder(
+    state: State<'_, ApiState>,
+    id: String,
+    name: Option<String>,
+    parent_id: Option<String>,
+    position: Option<i32>,
+    is_important: Option<bool>,
+) -> Result<NoteFolder, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let mut body = serde_json::Map::new();
+    if let Some(n) = name { body.insert("name".to_string(), serde_json::Value::String(n)); }
+    if let Some(p) = parent_id { body.insert("parent_id".to_string(), serde_json::Value::String(p)); }
+    if let Some(pos) = position { body.insert("position".to_string(), serde_json::Value::Number(pos.into())); }
+    if let Some(i) = is_important { body.insert("is_important".to_string(), serde_json::Value::Bool(i)); }
+    
+    let response = client
+        .put(format!("{}/folders/{}", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to update folder".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn delete_folder(state: State<'_, ApiState>, id: String) -> Result<(), String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .delete(format!("{}/folders/{}", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err("Failed to delete folder".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn move_folder(state: State<'_, ApiState>, id: String, parent_id: Option<String>, position: i32) -> Result<NoteFolder, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    
+    let response = client
+        .post(format!("{}/folders/{}/move", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&serde_json::json!({
+            "parent_id": parent_id,
+            "position": position
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to move folder".to_string())
+    }
+}

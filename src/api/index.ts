@@ -1,0 +1,99 @@
+import { invoke } from '@tauri-apps/api/core'
+import type {
+  AuthResponse,
+  Note,
+  NoteWithAttachments,
+  NoteFolder,
+  NotesTree,
+} from '@/types'
+
+// Auth API
+export async function login(email: string, password: string): Promise<AuthResponse> {
+  return invoke('login', { email, password })
+}
+
+export async function register(email: string, password: string, name: string): Promise<AuthResponse> {
+  return invoke('register', { email, password, name })
+}
+
+export async function googleAuth(idToken: string): Promise<AuthResponse> {
+  return invoke('google_auth', { idToken })
+}
+
+export async function getGoogleAuthUrl(): Promise<string> {
+  return invoke('get_google_auth_url')
+}
+
+export async function googleAuthCode(code: string): Promise<AuthResponse> {
+  return invoke('google_auth_code', { code })
+}
+
+// Notes API
+export async function getNotesTree(): Promise<NotesTree> {
+  return invoke('get_notes_tree')
+}
+
+export async function getNote(id: string): Promise<NoteWithAttachments> {
+  return invoke('get_note', { id })
+}
+
+export async function createNote(
+  title: string,
+  folderId?: string | null,
+  content?: string,
+  description?: string
+): Promise<Note> {
+  return invoke('create_note', { title, folderId, content, description })
+}
+
+export async function updateNote(
+  id: string,
+  title?: string,
+  folderId?: string | null,
+  content?: string,
+  description?: string,
+  position?: number,
+  isImportant?: boolean
+): Promise<Note> {
+  return invoke('update_note', { id, title, folderId, content, description, position, isImportant })
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  return invoke('delete_note', { id })
+}
+
+export async function moveNote(id: string, folderId: string | null, position: number): Promise<Note> {
+  return invoke('move_note', { id, folderId, position })
+}
+
+// Folders API
+export async function createFolder(name: string, parentId?: string | null): Promise<NoteFolder> {
+  return invoke('create_folder', { name, parentId })
+}
+
+export async function updateFolder(
+  id: string,
+  name?: string,
+  parentId?: string | null,
+  position?: number,
+  isImportant?: boolean
+): Promise<NoteFolder> {
+  return invoke('update_folder', { id, name, parentId, position, isImportant })
+}
+
+export async function deleteFolder(id: string): Promise<void> {
+  return invoke('delete_folder', { id })
+}
+
+export async function moveFolder(id: string, parentId: string | null, position: number): Promise<NoteFolder> {
+  return invoke('move_folder', { id, parentId, position })
+}
+
+// Settings API
+export async function setApiUrl(url: string): Promise<void> {
+  return invoke('set_api_url', { url })
+}
+
+export async function getApiUrl(): Promise<string> {
+  return invoke('get_api_url')
+}

@@ -1,0 +1,44 @@
+use serde::{Deserialize, Serialize};
+use tauri::Manager;
+
+mod api;
+mod google_signin;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ApiError {
+    pub error: String,
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![
+            api::login,
+            api::register,
+            api::google_auth,
+            api::get_google_auth_url,
+            api::google_auth_code,
+            api::get_notes_tree,
+            api::get_note,
+            api::create_note,
+            api::update_note,
+            api::delete_note,
+            api::create_folder,
+            api::update_folder,
+            api::delete_folder,
+            api::move_note,
+            api::move_folder,
+            api::set_api_url,
+            api::get_api_url,
+            google_signin::native_google_sign_in,
+        ])
+        .setup(|app| {
+            // Set default API URL
+            let api_state = api::ApiState::new("https://notes.jarnomets.com/api".to_string());
+            app.manage(api_state);
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
