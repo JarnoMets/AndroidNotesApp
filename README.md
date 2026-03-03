@@ -1,70 +1,63 @@
 # AndroidNotesApp
 
-A native Android app for the Notes backend, built with Tauri and Vue.js.
+A native Android (and desktop) app for the [Notes](https://notes.jarnomets.com) backend, built with Tauri 2 and Vue 3. Create and edit rich-text notes, organise them in folders, and access your full notes library from your phone.
 
 ## Features
 
-- 📝 Create, edit, and delete notes with rich text formatting
-- 📁 Organize notes in folders
-- ⭐ Mark notes as important
-- 🔍 Search notes and folders
-- 🔐 Secure authentication
-- 🌙 Dark theme
+- **Rich-text editor** powered by [Tiptap](https://tiptap.dev/) — bold, italic, underline, headings, bullet/ordered lists, code blocks, tables, task lists, links, images, text colour, highlights
+- **Folder tree** — nested folders with drag-and-drop, collapsible sidebar
+- **Note list** — search, sort, filter by folder; mark notes as important (⭐)
+- **Attachments** — view file attachments per note
+- **Google OAuth SSO** — native Android sign-in via JNI bridge; browser redirect on desktop
+- **Settings screen** — configure API URL, view account info, sign out
+- **Dark theme** — system-level dark mode
 
 ## Tech Stack
 
-- **Frontend**: Vue 3 + TypeScript + Vite
-- **Native Layer**: Tauri 2.0 (Rust)
-- **Rich Text Editor**: TipTap
-- **State Management**: Pinia
-- **Routing**: Vue Router
+| Layer | Technology |
+|---|---|
+| Frontend | Vue 3 · TypeScript · Vite · Tiptap · Pinia · Vue Router |
+| Native layer | Tauri 2 (Rust) |
+| HTTP client | `reqwest` (rustls-tls, async) |
+| Android auth | JNI bridge to native Google Sign-In |
+| Build target | Android (APK) · Desktop (Linux/macOS/Windows) |
 
 ## Prerequisites
 
 - Node.js 18+
-- Rust toolchain (rustup)
-- Android SDK (for Android builds)
-- Android NDK
+- Rust toolchain (`rustup`)
+- Android SDK + NDK
+- `ANDROID_HOME` and `NDK_HOME` environment variables set
 
 ## Setup
 
-### 1. Install Dependencies
-
 ```bash
-# Install Node.js dependencies
+# Install JS dependencies
 npm install
 
-# Install Rust dependencies (automatically done by Tauri)
-```
-
-### 2. Configure Android SDK
-
-Make sure you have the Android SDK installed and the following environment variables set:
-
-```bash
+# Set environment (adjust paths for your machine)
 export ANDROID_HOME=$HOME/Android/Sdk
 export NDK_HOME=$ANDROID_HOME/ndk/<version>
-```
 
-### 3. Install Android Targets
-
-```bash
+# Install Android cross-compilation targets
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 ```
 
 ## Development
 
-### Desktop (for testing)
+### Desktop
 
 ```bash
 npm run tauri dev
 ```
 
-### Android
+### Android (connected device or emulator)
 
 ```bash
 npm run tauri android dev
 ```
+
+> Both debug and release builds use the same release keystore so that Google Sign-In works. See `SIGNING_INFO.md` for details.
 
 ## Building
 
@@ -80,47 +73,61 @@ npm run tauri build
 npm run tauri android build
 ```
 
-The APK will be available at `src-tauri/gen/android/app/build/outputs/apk/`.
+APK output: `src-tauri/gen/android/app/build/outputs/apk/`
 
 ## Configuration
 
-The app connects to the Notes backend API. You can configure the API URL in the Settings screen after logging in.
+- **Default API URL:** `https://notes.jarnomets.com/api`
+- API URL can be changed in the in-app **Settings** screen
 
-Default API URL: `https://notes.jarnomets.com/api`
+## Google OAuth Setup
+
+The app's SHA-1 fingerprint must be registered in the Google Cloud Console for package `com.androidnotesapp.app`. See `SIGNING_INFO.md` for the exact fingerprints and step-by-step instructions.
 
 ## Project Structure
 
 ```
 AndroidNotesApp/
-├── src/                    # Vue.js frontend
-│   ├── api/               # API client (Tauri invoke wrappers)
-│   ├── components/        # Vue components
-│   ├── router/            # Vue Router config
-│   ├── stores/            # Pinia stores
-│   ├── styles/            # Global CSS
-│   ├── types/             # TypeScript types
-│   └── views/             # Page components
-├── src-tauri/             # Tauri/Rust backend
+├── src/
+│   ├── api/              # Tauri invoke wrappers (notes, folders, auth)
+│   ├── components/       # TreeItem (folder/note tree node)
+│   ├── config/           # OAuth client config
+│   ├── router/           # Vue Router routes
+│   ├── stores/           # Pinia stores (auth, notes)
+│   ├── styles/           # Global CSS
+│   ├── types/            # TypeScript interfaces
+│   └── views/            # LoginView, RegisterView, NotesListView, NoteEditorView, SettingsView
+├── src-tauri/
 │   ├── src/
-│   │   ├── api.rs        # API commands
-│   │   ├── lib.rs        # Tauri setup
-│   │   └── main.rs       # Entry point
-│   ├── Cargo.toml        # Rust dependencies
-│   └── tauri.conf.json   # Tauri config
+│   │   ├── api.rs            # Tauri commands — all HTTP calls to Notes backend
+│   │   ├── google_signin.rs  # Google OAuth flow (desktop + Android JNI)
+│   │   ├── lib.rs            # App setup and command registration
+│   │   └── main.rs           # Binary entry point
+│   ├── Cargo.toml
+│   └── tauri.conf.json
+├── SIGNING_INFO.md           # Keystore details & Google Cloud Console setup
 ├── package.json
-└── vite.config.ts
+├── vite.config.ts
+└── index.html
 ```
 
-## API Commands
+## Tauri Commands
 
-The app uses Tauri commands to communicate with the backend:
+All network calls go through the Rust backend to avoid CORS issues on Android:
 
-- `login` / `register` - Authentication
-- `get_notes_tree` - Fetch all folders and notes
-- `get_note` - Fetch single note with content
-- `create_note` / `update_note` / `delete_note` - Note CRUD
-- `create_folder` / `update_folder` / `delete_folder` - Folder CRUD
-- `move_note` / `move_folder` - Move items
+| Command | Description |
+|---|---|
+| `login` / `register` | Email/password authentication |
+| `get_google_auth_url` | Get OAuth redirect URL |
+| `google_auth_code` | Exchange auth code for JWT |
+| `google_auth` (mobile) | Native Android Google Sign-In |
+| `get_me` | Get current user |
+| `get_notes_tree` | Full folder + note tree |
+| `get_note` | Single note with content and attachments |
+| `create_note` / `update_note` / `delete_note` | Note CRUD |
+| `create_folder` / `update_folder` / `delete_folder` | Folder CRUD |
+| `move_note` / `move_folder` | Move items between folders |
+| `set_api_url` / `get_api_url` | Persist API base URL |
 
 ## License
 
