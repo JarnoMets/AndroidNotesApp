@@ -3,7 +3,7 @@
     <!-- Item Row -->
     <div 
       class="item-row"
-      :class="{ important: item.isImportant }"
+      :class="{ important: item.isImportant, selected: selectedId === item.id }"
       @click="handleClick"
       @contextmenu.prevent="showContextMenu"
     >
@@ -31,6 +31,10 @@
       <span class="item-icon">
         <svg v-if="item.type === 'folder'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+        <svg v-else-if="item.type === 'drawing'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 19l7-7 3 3-7 7-3-3z"/>
+          <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
         </svg>
         <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
@@ -62,7 +66,7 @@
           <line x1="12" y1="11" x2="12" y2="17"/>
           <line x1="9" y1="14" x2="15" y2="14"/>
         </svg>
-        New Note
+        New {{ leafLabel }}
       </button>
       <button v-if="item.type === 'folder'" @click="handleCreateFolder">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -95,6 +99,8 @@
         v-for="child in item.children"
         :key="child.id"
         :item="child"
+        :leaf-label="leafLabel"
+        :selected-id="selectedId"
         @select="$emit('select', $event)"
         @toggle-folder="$emit('toggle-folder', $event)"
         @create-note="$emit('create-note', $event)"
@@ -110,9 +116,14 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import type { TreeItem as TreeItemType } from '@/types'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   item: TreeItemType
-}>()
+  leafLabel?: string
+  selectedId?: string | null
+}>(), {
+  leafLabel: 'Note',
+  selectedId: null,
+})
 
 const emit = defineEmits<{
   select: [item: TreeItemType]
@@ -126,7 +137,7 @@ const emit = defineEmits<{
 const showActionsMenu = ref(false)
 
 function handleClick() {
-  if (props.item.type === 'note') {
+  if (props.item.type === 'note' || props.item.type === 'drawing') {
     emit('select', props.item)
   } else {
     emit('toggle-folder', props.item.id)
@@ -190,6 +201,10 @@ onUnmounted(() => {
 
 .item-row:hover {
   background: var(--bg-hover);
+}
+
+.item-row.selected {
+  background: var(--accent-light);
 }
 
 .item-row.important {

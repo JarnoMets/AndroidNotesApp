@@ -114,8 +114,9 @@ const handleRegister = async () => {
 
 <style scoped>
 .auth-container {
-  min-height: 100vh;
-  min-height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;

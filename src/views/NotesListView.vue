@@ -1,7 +1,9 @@
 <template>
+  <div class="notes-shell" :class="{ 'is-tablet': isTablet, 'has-detail': !!selectedId && isTablet }">
+    <div class="list-pane">
   <div class="notes-list-view">
     <!-- Header -->
-    <header class="header">
+    <header class="header safe-area-top">
       <div class="header-left">
         <h1>Notes</h1>
       </div>
@@ -73,6 +75,7 @@
         v-for="item in filteredTree"
         :key="item.id"
         :item="item"
+        :selected-id="selectedId"
         @select="handleSelect"
         @toggle-folder="notesStore.toggleFolder"
         @create-note="handleCreateNote"
@@ -142,19 +145,37 @@
       </div>
     </div>
   </div>
+    </div>
+
+    <div v-if="isTablet" class="detail-pane">
+      <NoteEditorView v-if="selectedId" :key="selectedId" embedded />
+      <div v-else class="detail-empty">
+        <p>Select a note or create a new one</p>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import TreeItem from '@/components/TreeItem.vue'
+import NoteEditorView from '@/views/NoteEditorView.vue'
 import type { TreeItem as TreeItemType } from '@/types'
+import { useIsTablet } from '@/composables/useMediaQuery'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const notesStore = useNotesStore()
+const isTablet = useIsTablet()
+
+const selectedId = computed(() => {
+  const id = route.params.id
+  return typeof id === 'string' ? id : null
+})
 
 const showMenu = ref(false)
 const showCreateMenu = ref(false)
@@ -262,7 +283,7 @@ async function handleRename(item: TreeItemType) {
 function handleDelete(item: TreeItemType) {
   deleteModal.value = {
     visible: true,
-    type: item.type,
+    type: item.type === 'folder' ? 'folder' : 'note',
     message: item.type === 'folder'
       ? `"${item.name}" and all its contents will be permanently deleted.`
       : `"${item.name}" will be permanently deleted.`,
@@ -341,10 +362,40 @@ onUnmounted(() => {
 .notes-list-view {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 100%;
   background: var(--bg-primary);
   padding-bottom: 80px;
+  position: relative;
+}
+
+.notes-shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.list-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-pane {
+  display: none;
+  flex: 1.4;
+  min-width: 0;
+  border-left: 1px solid var(--border-primary);
+}
+
+.detail-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  padding: 2rem;
 }
 
 /* Header */
@@ -353,6 +404,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 1rem;
+  padding-top: 1rem;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-primary);
   position: sticky;
@@ -518,7 +570,7 @@ onUnmounted(() => {
 
 /* FAB */
 .fab {
-  position: fixed;
+  position: absolute;
   bottom: 1.5rem;
   right: 1.5rem;
   width: 56px;
@@ -527,7 +579,7 @@ onUnmounted(() => {
   background: var(--accent);
   color: white;
   border: none;
-  box-shadow: 0 4px 16px rgba(99, 102, 241, 0.4);
+  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.4);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -656,5 +708,19 @@ onUnmounted(() => {
 .btn-danger {
   background: var(--danger);
   color: white;
+}
+
+@media (min-width: 900px) and (min-height: 600px) {
+  .notes-list-view {
+    padding-bottom: 1rem;
+  }
+  .notes-shell.is-tablet .list-pane {
+    flex: 0 0 min(320px, 34%);
+    max-width: 380px;
+  }
+  .detail-pane {
+    display: flex;
+    flex-direction: column;
+  }
 }
 </style>

@@ -66,11 +66,75 @@ export interface NotesTree {
   notes: Note[]
 }
 
+// Drawing types (stroke schema v1 — shared with Notes web)
+export type StrokeKind = 'pen' | 'highlighter' | 'eraser' | 'line' | 'arrow' | 'rect' | 'ellipse'
+export type DrawingTool = StrokeKind | 'select' | 'pan'
+export type StrokePoint = [number, number, number?]
+
+export interface CropRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface DrawingStroke {
+  id: string
+  tool: StrokeKind
+  color: string
+  width: number
+  points: StrokePoint[]
+}
+
+export interface StrokeData {
+  version: 1
+  width: number
+  height: number
+  background: string
+  strokes: DrawingStroke[]
+  infinite?: boolean
+}
+
+export interface DrawingFolder {
+  id: string
+  user_id: string
+  parent_id: string | null
+  name: string
+  position: number
+  is_important: boolean
+  is_urgent?: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface Drawing {
+  id: string
+  user_id: string
+  folder_id: string | null
+  title: string
+  description: string | null
+  stroke_data: StrokeData | Record<string, unknown>
+  preview_filename: string | null
+  canvas_width: number
+  canvas_height: number
+  position: number
+  is_important: boolean
+  is_urgent?: boolean
+  due_date?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DrawingsTree {
+  folders: DrawingFolder[]
+  drawings: Drawing[]
+}
+
 // Tree view types
 export interface TreeItem {
   id: string
   name: string
-  type: 'folder' | 'note'
+  type: 'folder' | 'note' | 'drawing'
   parentId: string | null
   position: number
   isImportant: boolean

@@ -11,21 +11,40 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(JSON.parse(localStorage.getItem(USER_KEY) || 'null'))
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const sessionReady = ref(false)
 
   const isAuthenticated = computed(() => !!token.value && !!user.value)
 
-  function setAuth(authResponse: AuthResponse) {
+  async function setAuth(authResponse: AuthResponse) {
     token.value = authResponse.token
     user.value = authResponse.user
     localStorage.setItem(TOKEN_KEY, authResponse.token)
     localStorage.setItem(USER_KEY, JSON.stringify(authResponse.user))
+    await api.setAuthToken(authResponse.token)
   }
 
-  function clearAuth() {
+  async function clearAuth() {
     token.value = null
     user.value = null
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
+    try {
+      await api.clearAuthToken()
+    } catch {
+      // Ignore — Rust state may already be empty
+    }
+  }
+
+  /** Restore JWT into Rust ApiState after app relaunch. */
+  async function restoreSession(): Promise<void> {
+    if (token.value) {
+      try {
+        await api.setAuthToken(token.value)
+      } catch {
+        await clearAuth()
+      }
+    }
+    sessionReady.value = true
   }
 
   async function login(email: string, password: string): Promise<boolean> {
@@ -33,7 +52,7 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null
     try {
       const response = await api.login(email, password)
-      setAuth(response)
+      await setAuth(response)
       return true
     } catch (e: any) {
       error.value = typeof e === 'string' ? e : e.message || 'Login failed'
@@ -48,7 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null
     try {
       const response = await api.register(email, password, name)
-      setAuth(response)
+      await setAuth(response)
       return true
     } catch (e: any) {
       error.value = typeof e === 'string' ? e : e.message || 'Registration failed'
@@ -63,7 +82,7 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null
     try {
       const response = await api.googleAuth(idToken)
-      setAuth(response)
+      await setAuth(response)
       return true
     } catch (e: any) {
       error.value = typeof e === 'string' ? e : e.message || 'Google sign-in failed'
@@ -87,7 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null
     try {
       const response = await api.googleAuthCode(code)
-      setAuth(response)
+      await setAuth(response)
       return true
     } catch (e: any) {
       error.value = typeof e === 'string' ? e : e.message || 'Google sign-in failed'
@@ -97,8 +116,8 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  function logout() {
-    clearAuth()
+  async function logout() {
+    await clearAuth()
   }
 
   return {
@@ -106,7 +125,9 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     loading,
     error,
+    sessionReady,
     isAuthenticated,
+    restoreSession,
     login,
     register,
     googleSignIn,

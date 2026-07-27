@@ -5,6 +5,10 @@ import type {
   NoteWithAttachments,
   NoteFolder,
   NotesTree,
+  Drawing,
+  DrawingFolder,
+  DrawingsTree,
+  StrokeData,
 } from '@/types'
 
 // Auth API
@@ -26,6 +30,14 @@ export async function getGoogleAuthUrl(): Promise<string> {
 
 export async function googleAuthCode(code: string): Promise<AuthResponse> {
   return invoke('google_auth_code', { code })
+}
+
+export async function setAuthToken(token: string): Promise<void> {
+  return invoke('set_auth_token', { token })
+}
+
+export async function clearAuthToken(): Promise<void> {
+  return invoke('clear_auth_token')
 }
 
 // Notes API
@@ -87,6 +99,70 @@ export async function deleteFolder(id: string): Promise<void> {
 
 export async function moveFolder(id: string, parentId: string | null, position: number): Promise<NoteFolder> {
   return invoke('move_folder', { id, parentId, position })
+}
+
+// Drawings API
+export async function getDrawingsTree(): Promise<DrawingsTree> {
+  return invoke('get_drawings_tree')
+}
+
+export async function getDrawing(id: string): Promise<Drawing> {
+  return invoke('get_drawing', { id })
+}
+
+export async function createDrawing(
+  title: string,
+  folderId?: string | null,
+  description?: string
+): Promise<Drawing> {
+  return invoke('create_drawing', { title, folderId, description })
+}
+
+export async function updateDrawing(
+  id: string,
+  title?: string,
+  folderId?: string | null,
+  description?: string,
+  position?: number,
+  isImportant?: boolean
+): Promise<Drawing> {
+  return invoke('update_drawing', { id, title, folderId, description, position, isImportant })
+}
+
+export async function deleteDrawing(id: string): Promise<void> {
+  return invoke('delete_drawing', { id })
+}
+
+export async function updateDrawingStrokes(
+  id: string,
+  strokeData: StrokeData,
+  canvasWidth?: number,
+  canvasHeight?: number
+): Promise<Drawing> {
+  return invoke('update_drawing_strokes', {
+    id,
+    strokeData,
+    canvasWidth,
+    canvasHeight,
+  })
+}
+
+export async function createDrawingFolder(name: string, parentId?: string | null): Promise<DrawingFolder> {
+  return invoke('create_drawing_folder', { name, parentId })
+}
+
+export async function updateDrawingFolder(
+  id: string,
+  name?: string,
+  parentId?: string | null,
+  position?: number,
+  isImportant?: boolean
+): Promise<DrawingFolder> {
+  return invoke('update_drawing_folder', { id, name, parentId, position, isImportant })
+}
+
+export async function deleteDrawingFolder(id: string): Promise<void> {
+  return invoke('delete_drawing_folder', { id })
 }
 
 // Settings API

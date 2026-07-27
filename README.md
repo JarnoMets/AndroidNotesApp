@@ -1,16 +1,15 @@
 # AndroidNotesApp
 
-A native Android (and desktop) app for the [Notes](https://notes.jarnomets.com) backend, built with Tauri 2 and Vue 3. Create and edit rich-text notes, organise them in folders, and access your full notes library from your phone.
+A native Android (and desktop) app for the [Notes](https://notes.jarnomets.com) backend, built with Tauri 2 and Vue 3. Create and edit rich-text notes, draw freehand sketches, and organise both in folders from your phone or tablet.
 
 ## Features
 
-- **Rich-text editor** powered by [Tiptap](https://tiptap.dev/) — bold, italic, underline, headings, bullet/ordered lists, code blocks, tables, task lists, links, images, text colour, highlights
-- **Folder tree** — nested folders with drag-and-drop, collapsible sidebar
-- **Note list** — search, sort, filter by folder; mark notes as important (⭐)
-- **Attachments** — view file attachments per note
-- **Google OAuth SSO** — native Android sign-in via JNI bridge; browser redirect on desktop
-- **Settings screen** — configure API URL, view account info, sign out
-- **Dark theme** — system-level dark mode
+- **Notes** — TipTap rich-text editor, nested folders, search, mark important
+- **Drawings** — infinite ink canvas (pen, highlighter, eraser, shapes), pan/zoom, stroke autosave to the Notes API
+- **Adaptive UI** — bottom nav on phone; side nav + master–detail on tablet (≥768px)
+- **Google Sign-In** — native Android Credential Manager (Web OAuth client ID as `serverClientId`)
+- **Email/password auth** — session JWT restored into the Rust HTTP client on relaunch
+- **Settings** — API URL, account info, sign out
 
 ## Tech Stack
 
@@ -19,7 +18,7 @@ A native Android (and desktop) app for the [Notes](https://notes.jarnomets.com) 
 | Frontend | Vue 3 · TypeScript · Vite · Tiptap · Pinia · Vue Router |
 | Native layer | Tauri 2 (Rust) |
 | HTTP client | `reqwest` (rustls-tls, async) |
-| Android auth | JNI bridge to native Google Sign-In |
+| Android auth | WebView JS bridge → Credential Manager |
 | Build target | Android (APK) · Desktop (Linux/macOS/Windows) |
 
 ## Prerequisites
@@ -32,102 +31,80 @@ A native Android (and desktop) app for the [Notes](https://notes.jarnomets.com) 
 ## Setup
 
 ```bash
-# Install JS dependencies
 npm install
 
-# Set environment (adjust paths for your machine)
 export ANDROID_HOME=$HOME/Android/Sdk
 export NDK_HOME=$ANDROID_HOME/ndk/<version>
 
-# Install Android cross-compilation targets
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+cp .env.example .env   # optional override of VITE_GOOGLE_WEB_CLIENT_ID
 ```
 
 ## Development
 
-### Desktop
-
 ```bash
+# Desktop
 npm run tauri dev
+
+# Android (device or emulator)
+npm run tauri android run
 ```
 
-### Android (connected device or emulator)
-
-```bash
-npm run tauri android dev
-```
-
-> Both debug and release builds use the same release keystore so that Google Sign-In works. See `SIGNING_INFO.md` for details.
+Debug and release builds use the same release keystore so Google Sign-In works. See `SIGNING_INFO.md`.
 
 ## Building
 
-### Desktop
-
 ```bash
-npm run tauri build
+npm run tauri build                 # desktop
+npm run tauri android build         # APK under src-tauri/gen/android/app/build/outputs/apk/
 ```
-
-### Android APK
-
-```bash
-npm run tauri android build
-```
-
-APK output: `src-tauri/gen/android/app/build/outputs/apk/`
 
 ## Configuration
 
-- **Default API URL:** `https://notes.jarnomets.com/api`
-- API URL can be changed in the in-app **Settings** screen
+- **Default API URL:** `https://notes.jarnomets.com/api` (change in Settings)
+- **Google Web client ID:** `VITE_GOOGLE_WEB_CLIENT_ID` in `.env`
 
-## Google OAuth Setup
+### Google Sign-In setup
 
-The app's SHA-1 fingerprint must be registered in the Google Cloud Console for package `com.androidnotesapp.app`. See `SIGNING_INFO.md` for the exact fingerprints and step-by-step instructions.
+1. In Google Cloud Console, use **one project** for both clients (website + app).
+2. **Android** OAuth client: package `com.androidnotesapp.app`, SHA-1 from `SIGNING_INFO.md`.
+3. **Web application** OAuth client: copy its Client ID into `VITE_GOOGLE_WEB_CLIENT_ID`.
+   - Do **not** put the Android client ID in the app — Credential Manager’s `setServerClientId` must be the Web client.
+4. Backend `GOOGLE_CLIENT_ID` should be that same Web client (the website already uses it).
+
+The live website Web client (project `723314942894`) is the default fallback in `src/config/google.ts`.
 
 ## Project Structure
 
 ```
 AndroidNotesApp/
 ├── src/
-│   ├── api/              # Tauri invoke wrappers (notes, folders, auth)
-│   ├── components/       # TreeItem (folder/note tree node)
-│   ├── config/           # OAuth client config
-│   ├── router/           # Vue Router routes
-│   ├── stores/           # Pinia stores (auth, notes)
-│   ├── styles/           # Global CSS
-│   ├── types/            # TypeScript interfaces
-│   └── views/            # LoginView, RegisterView, NotesListView, NoteEditorView, SettingsView
-├── src-tauri/
-│   ├── src/
-│   │   ├── api.rs            # Tauri commands — all HTTP calls to Notes backend
-│   │   ├── google_signin.rs  # Google OAuth flow (desktop + Android JNI)
-│   │   ├── lib.rs            # App setup and command registration
-│   │   └── main.rs           # Binary entry point
-│   ├── Cargo.toml
-│   └── tauri.conf.json
-├── SIGNING_INFO.md           # Keystore details & Google Cloud Console setup
-├── package.json
-├── vite.config.ts
-└── index.html
+│   ├── api/                 # Tauri invoke wrappers
+│   ├── components/          # TreeItem, BottomNav, AppLayout, drawings/*
+│   ├── composables/         # useMediaQuery / tablet breakpoint
+│   ├── config/              # Google Web client ID
+│   ├── stores/              # auth, notes, drawings
+│   ├── utils/               # stroke geometry + canvas paint
+│   └── views/               # notes, drawings, settings, auth
+└── src-tauri/src/
+    ├── api.rs               # HTTP commands (notes + drawings + auth token)
+    ├── google_signin.rs     # unused stub (JS bridge handles Android)
+    └── lib.rs
 ```
 
 ## Tauri Commands
 
-All network calls go through the Rust backend to avoid CORS issues on Android:
-
 | Command | Description |
 |---|---|
-| `login` / `register` | Email/password authentication |
-| `get_google_auth_url` | Get OAuth redirect URL |
-| `google_auth_code` | Exchange auth code for JWT |
-| `google_auth` (mobile) | Native Android Google Sign-In |
-| `get_me` | Get current user |
-| `get_notes_tree` | Full folder + note tree |
-| `get_note` | Single note with content and attachments |
-| `create_note` / `update_note` / `delete_note` | Note CRUD |
-| `create_folder` / `update_folder` / `delete_folder` | Folder CRUD |
-| `move_note` / `move_folder` | Move items between folders |
-| `set_api_url` / `get_api_url` | Persist API base URL |
+| `login` / `register` | Email/password auth |
+| `google_auth` | Exchange Google ID token → JWT |
+| `set_auth_token` / `clear_auth_token` | Restore / clear JWT in Rust |
+| `get_notes_tree` / note + folder CRUD | Notes |
+| `get_drawings_tree` / drawing CRUD | Drawings |
+| `update_drawing_strokes` | Autosave ink |
+| `create/update/delete_drawing_folder` | Drawing folders |
+| `set_api_url` / `get_api_url` | API base URL |
 
 ## License
 

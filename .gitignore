@@ -5,10 +5,21 @@ node_modules/
 # Build
 dist/
 target/
-
-# Tauri
 src-tauri/target/
-src-tauri/gen/
+
+# Tauri: ignore other gen targets, but keep the Android project we customize
+src-tauri/gen/*
+!src-tauri/gen/android/
+
+# Android build / local machine artifacts (never commit)
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/**/.gradle/
+src-tauri/gen/android/**/.kotlin/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/build/
+src-tauri/gen/android/buildSrc/build/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/app/release.keystore.properties
 
 # Logs
 logs/
@@ -57,13 +68,7 @@ coverage/
 *.key
 *.pem
 SIGNING_INFO.md
-src-tauri/gen/android/app/release.keystore.properties
 
-# Android specific
+# Android packages
 *.apk
 *.aab
-src-tauri/gen/android/.gradle/
-src-tauri/gen/android/app/build/
-src-tauri/gen/android/buildSrc/build/
-src-tauri/gen/android/build/
-
