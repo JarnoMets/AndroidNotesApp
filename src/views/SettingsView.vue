@@ -1,11 +1,7 @@
 <template>
   <div class="settings-view">
-    <header class="header">
-      <button class="icon-btn" @click="router.push('/notes')">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15 18 9 12 15 6"/>
-        </svg>
-      </button>
+    <header class="header safe-area-top">
+      <div class="header-spacer"></div>
       <h1>Settings</h1>
       <div class="header-spacer"></div>
     </header>

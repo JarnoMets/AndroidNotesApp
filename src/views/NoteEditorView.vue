@@ -1,8 +1,8 @@
 <template>
   <div class="note-editor-view">
     <!-- Header -->
-    <header class="header">
-      <button class="icon-btn" @click="goBack">
+    <header class="header safe-area-top">
+      <button v-if="!embedded" class="icon-btn" @click="goBack">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
@@ -223,6 +223,10 @@ import TaskList from '@tiptap/extension-task-list'
 import TaskItem from '@tiptap/extension-task-item'
 import { useNotesStore } from '@/stores/notes'
 
+defineProps<{
+  embedded?: boolean
+}>()
+
 const router = useRouter()
 const route = useRoute()
 const notesStore = useNotesStore()
@@ -424,8 +428,8 @@ onBeforeUnmount(() => {
 .note-editor-view {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 100%;
+  height: 100%;
   background: var(--bg-primary);
 }
 

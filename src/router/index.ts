@@ -4,50 +4,64 @@ import { useAuthStore } from '@/stores/auth'
 
 const routes: RouteRecordRaw[] = [
   {
-    path: '/',
-    redirect: '/notes'
-  },
-  {
     path: '/login',
     name: 'login',
     component: () => import('@/views/LoginView.vue'),
-    meta: { guest: true }
+    meta: { guest: true },
   },
   {
     path: '/register',
     name: 'register',
     component: () => import('@/views/RegisterView.vue'),
-    meta: { guest: true }
+    meta: { guest: true },
   },
   {
-    path: '/notes',
-    name: 'notes',
-    component: () => import('@/views/NotesListView.vue'),
-    meta: { requiresAuth: true }
+    path: '/',
+    component: () => import('@/components/AppLayout.vue'),
+    meta: { requiresAuth: true },
+    children: [
+      { path: '', redirect: '/notes' },
+      {
+        path: 'notes',
+        name: 'notes',
+        component: () => import('@/views/NotesListView.vue'),
+      },
+      {
+        path: 'notes/:id',
+        name: 'note',
+        component: () => import('@/views/NoteRouteView.vue'),
+      },
+      {
+        path: 'drawings',
+        name: 'drawings',
+        component: () => import('@/views/DrawingsListView.vue'),
+      },
+      {
+        path: 'drawings/:id',
+        name: 'drawing',
+        component: () => import('@/views/DrawingRouteView.vue'),
+      },
+      {
+        path: 'settings',
+        name: 'settings',
+        component: () => import('@/views/SettingsView.vue'),
+      },
+    ],
   },
-  {
-    path: '/notes/:id',
-    name: 'note',
-    component: () => import('@/views/NoteEditorView.vue'),
-    meta: { requiresAuth: true }
-  },
-  {
-    path: '/settings',
-    name: 'settings',
-    component: () => import('@/views/SettingsView.vue'),
-    meta: { requiresAuth: true }
-  }
 ]
 
 const router = createRouter({
   history: createWebHistory(),
-  routes
+  routes,
 })
 
-// Navigation guard
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   const authStore = useAuthStore()
-  
+
+  if (!authStore.sessionReady) {
+    await authStore.restoreSession()
+  }
+
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     next('/login')
   } else if (to.meta.guest && authStore.isAuthenticated) {

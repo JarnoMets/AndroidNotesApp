@@ -19,6 +19,8 @@ pub fn run() {
             api::google_auth,
             api::get_google_auth_url,
             api::google_auth_code,
+            api::set_auth_token,
+            api::clear_auth_token,
             api::get_notes_tree,
             api::get_note,
             api::create_note,
@@ -29,12 +31,20 @@ pub fn run() {
             api::delete_folder,
             api::move_note,
             api::move_folder,
+            api::get_drawings_tree,
+            api::get_drawing,
+            api::create_drawing,
+            api::update_drawing,
+            api::delete_drawing,
+            api::update_drawing_strokes,
+            api::create_drawing_folder,
+            api::update_drawing_folder,
+            api::delete_drawing_folder,
             api::set_api_url,
             api::get_api_url,
             google_signin::native_google_sign_in,
         ])
         .setup(|app| {
-            // Set default API URL
             let api_state = api::ApiState::new("https://notes.jarnomets.com/api".to_string());
             app.manage(api_state);
             Ok(())

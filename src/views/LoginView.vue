@@ -43,11 +43,12 @@
         </button>
       </form>
 
-      <div class="divider">
+      <div class="divider" v-if="showGoogle">
         <span>or</span>
       </div>
 
       <button 
+        v-if="showGoogle"
         type="button" 
         class="btn btn-google" 
         :disabled="authStore.loading || googleLoading"
@@ -67,25 +68,11 @@
         <router-link to="/register">Register</router-link>
       </p>
     </div>
-
-    <!-- Google Auth WebView Modal -->
-    <div v-if="showGoogleModal" class="modal-overlay" @click="closeGoogleModal">
-      <div class="google-modal" @click.stop>
-        <div class="modal-header">
-          <h3>Sign in with Google</h3>
-          <button class="close-btn" @click="closeGoogleModal">×</button>
-        </div>
-        <div class="modal-body">
-          <p v-if="googleAuthUrl">Opening Google Sign-In...</p>
-          <p v-else>Loading...</p>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { nativeGoogleSignIn, isAndroid } from '@/api/googleSignIn'
@@ -97,8 +84,7 @@ const authStore = useAuthStore()
 const email = ref('')
 const password = ref('')
 const googleLoading = ref(false)
-const showGoogleModal = ref(false)
-const googleAuthUrl = ref('')
+const showGoogle = computed(() => isAndroid())
 
 const handleLogin = async () => {
   const success = await authStore.login(email.value, password.value)
@@ -110,20 +96,16 @@ const handleLogin = async () => {
 const handleGoogleSignIn = async () => {
   googleLoading.value = true
   authStore.error = null
-  
+
   try {
-    if (isAndroid()) {
-      try {
-        const idToken = await nativeGoogleSignIn(GOOGLE_WEB_CLIENT_ID)
-        const success = await authStore.googleSignIn(idToken)
-        if (success) {
-          router.push('/notes')
-        }
-      } catch (nativeError: any) {
-        authStore.error = nativeError?.message || 'Google Sign-In failed'
-      }
-    } else {
+    if (!isAndroid()) {
       authStore.error = 'Google Sign-In is only available on Android'
+      return
+    }
+    const idToken = await nativeGoogleSignIn(GOOGLE_WEB_CLIENT_ID)
+    const success = await authStore.googleSignIn(idToken)
+    if (success) {
+      router.push('/notes')
     }
   } catch (e: any) {
     authStore.error = e?.message || 'Failed to start Google sign-in'
@@ -131,17 +113,13 @@ const handleGoogleSignIn = async () => {
     googleLoading.value = false
   }
 }
-
-const closeGoogleModal = () => {
-  showGoogleModal.value = false
-  googleAuthUrl.value = ''
-}
 </script>
 
 <style scoped>
 .auth-container {
-  min-height: 100vh;
-  min-height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -315,55 +293,5 @@ const closeGoogleModal = () => {
   color: var(--accent);
   text-decoration: none;
   font-weight: 600;
-}
-
-/* Google Auth Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 1rem;
-}
-
-.google-modal {
-  background: var(--bg-secondary);
-  border-radius: 16px;
-  width: 100%;
-  max-width: 360px;
-  overflow: hidden;
-}
-
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--border-primary);
-}
-
-.modal-header h3 {
-  margin: 0;
-  font-size: 1.1rem;
-  color: var(--text-primary);
-}
-
-.close-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.5rem;
-  cursor: pointer;
-  padding: 0.25rem;
-  line-height: 1;
-}
-
-.modal-body {
-  padding: 2rem;
-  text-align: center;
-  color: var(--text-secondary);
 }
 </style>

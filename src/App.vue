@@ -10,18 +10,17 @@ import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
 
-onMounted(() => {
-  // Check if user is still authenticated on app load
+onMounted(async () => {
+  await authStore.restoreSession()
   if (authStore.token && !authStore.user) {
-    authStore.logout()
+    await authStore.logout()
   }
 })
 </script>
 
 <style scoped>
 .app {
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 100%;
   background: var(--bg-primary);
   color: var(--text-primary);
 }
