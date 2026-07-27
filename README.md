@@ -5,7 +5,8 @@ A native Android (and desktop) app for the [Notes](https://notes.jarnomets.com) 
 ## Features
 
 - **Notes** — TipTap rich-text editor, nested folders, search, mark important
-- **Drawings** — infinite ink canvas (pen, highlighter, eraser, shapes), pan/zoom, stroke autosave to the Notes API
+- **Drawings** — infinite ink canvas (pen, highlighter, eraser, shapes, arrows), pinch/pan zoom, stroke autosave to the Notes API
+- **Live sync** — SSE refreshes note/drawing trees; open drawings merge remote strokes by id in place (no canvas remount)
 - **Adaptive UI** — bottom nav on phone; side nav + master–detail on tablet (≥768px)
 - **Google Sign-In** — native Android Credential Manager (Web OAuth client ID as `serverClientId`)
 - **Email/password auth** — session JWT restored into the Rust HTTP client on relaunch

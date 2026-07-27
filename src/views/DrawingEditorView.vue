@@ -18,6 +18,12 @@
       <div class="header-spacer" aria-hidden="true" />
     </header>
 
+    <div v-if="remoteStrokeNotice" class="remote-notice" role="status">
+      <span>{{ remoteStrokeNoticeMessage }}</span>
+      <button type="button" class="notice-btn" @click="syncRemoteStrokes">Retry sync</button>
+      <button type="button" class="notice-btn" @click="remoteStrokeNotice = false">Dismiss</button>
+    </div>
+
     <div v-if="drawingsStore.loading && !strokeData" class="loading-state">
       <div class="spinner"></div>
     </div>
@@ -68,7 +74,9 @@ import DrawingToolbar from '@/components/drawings/DrawingToolbar.vue'
 import { useDrawingsStore } from '@/stores/drawings'
 import type { DrawingTool, StrokeData } from '@/types'
 import { normalizeStrokeData } from '@/utils/drawingGeometry'
+import { hasLocalOnlyStrokes, mergeStrokeData, strokeIdSet } from '@/utils/mergeStrokeData'
 import { useIsTablet } from '@/composables/useMediaQuery'
+import { subscribeToRealtimeEvents, type RealtimeEvent } from '@/composables/useRealtimeEvents'
 
 const props = defineProps<{
   embedded?: boolean
@@ -93,12 +101,29 @@ const showGrid = ref(false)
 const dirty = ref(false)
 const canUndo = ref(false)
 const canRedo = ref(false)
+const remoteStrokeNotice = ref(false)
+const remoteStrokeNoticeMessage = ref('Could not sync strokes')
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let saveInFlight = false
 let saveAgain = false
+let suppressStrokeEchoUntil = 0
+const knownRemoteIds = new Set<string>()
+let pendingStrokeSync = false
+let syncInFlight = false
 
 const activeId = () => props.drawingId || (route.params.id as string)
+
+function markLocalStrokeSave() {
+  suppressStrokeEchoUntil = Date.now() + 6000
+  remoteStrokeNotice.value = false
+  if (strokeData.value) rememberRemoteIds(strokeData.value)
+}
+
+function rememberRemoteIds(data: StrokeData) {
+  knownRemoteIds.clear()
+  for (const id of strokeIdSet(data)) knownRemoteIds.add(id)
+}
 
 async function load() {
   const id = activeId()
@@ -108,14 +133,60 @@ async function load() {
   if (!drawing) return
   title.value = drawing.title
   strokeData.value = normalizeStrokeData(drawing.stroke_data, drawing.canvas_width, drawing.canvas_height)
+  rememberRemoteIds(strokeData.value)
   dirty.value = false
   await nextTick()
   canvasRef.value?.centerView()
 }
 
+async function syncRemoteStrokes() {
+  if (Date.now() < suppressStrokeEchoUntil) return
+  if (canvasRef.value?.isDrawing?.()) {
+    pendingStrokeSync = true
+    return
+  }
+  if (syncInFlight) {
+    pendingStrokeSync = true
+    return
+  }
+  const id = activeId()
+  if (!id || !strokeData.value) return
+
+  syncInFlight = true
+  try {
+    await drawingsStore.fetchDrawing(id)
+    const drawing = drawingsStore.currentDrawing
+    if (!drawing) throw new Error('missing drawing')
+    const remote = normalizeStrokeData(drawing.stroke_data, drawing.canvas_width, drawing.canvas_height)
+    const merged = mergeStrokeData(strokeData.value, remote, {
+      knownRemoteIds,
+      dirty: dirty.value,
+    })
+    rememberRemoteIds(remote)
+    title.value = drawing.title
+    strokeData.value = merged
+    canvasRef.value?.clearHistory?.()
+    remoteStrokeNotice.value = false
+    dirty.value = hasLocalOnlyStrokes(merged, remote)
+  } catch {
+    remoteStrokeNoticeMessage.value = 'Could not sync strokes'
+    remoteStrokeNotice.value = true
+  } finally {
+    syncInFlight = false
+    if (pendingStrokeSync) {
+      pendingStrokeSync = false
+      void syncRemoteStrokes()
+    }
+  }
+}
+
 function onStrokeChange() {
   dirty.value = true
   scheduleSave()
+  if (pendingStrokeSync) {
+    pendingStrokeSync = false
+    void syncRemoteStrokes()
+  }
 }
 
 function onHistoryChange(state: { canUndo: boolean; canRedo: boolean }) {
@@ -141,6 +212,7 @@ async function saveNow() {
   }
   saveInFlight = true
   const snapshot = strokeData.value
+  markLocalStrokeSave()
   const ok = await drawingsStore.saveStrokes(id, snapshot)
   saveInFlight = false
   if (ok && strokeData.value === snapshot) dirty.value = false
@@ -175,11 +247,42 @@ watch(
   },
 )
 
+let unsubscribeRealtime: (() => void) | null = null
+
+function handleRealtimeEvent(event: RealtimeEvent) {
+  const id = activeId()
+  if (event.topic === 'system' && event.action === 'resync_required') {
+    remoteStrokeNoticeMessage.value = 'Connection lag — retry stroke sync'
+    remoteStrokeNotice.value = true
+    return
+  }
+  if (event.topic !== 'drawing' || event.drawing_id !== id) return
+  if (event.action === 'deleted') return
+
+  if (event.action === 'strokes_updated') {
+    if (Date.now() < suppressStrokeEchoUntil) return
+    void syncRemoteStrokes()
+    return
+  }
+
+  if (event.action === 'updated' || event.action === 'moved') {
+    if (Date.now() < suppressStrokeEchoUntil) return
+    if (dirty.value) return
+    void drawingsStore.fetchDrawing(id).then(() => {
+      const drawing = drawingsStore.currentDrawing
+      if (drawing) title.value = drawing.title
+    })
+  }
+}
+
 onMounted(() => {
+  unsubscribeRealtime = subscribeToRealtimeEvents(handleRealtimeEvent)
   void load()
 })
 
 onUnmounted(() => {
+  unsubscribeRealtime?.()
+  unsubscribeRealtime = null
   if (saveTimer) clearTimeout(saveTimer)
   if (dirty.value && strokeData.value) {
     void drawingsStore.saveStrokes(activeId(), strokeData.value)
@@ -219,6 +322,32 @@ onUnmounted(() => {
   color: var(--accent);
   font-size: 1.5rem;
   line-height: 1;
+}
+
+.remote-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-primary);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.notice-btn {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.notice-btn:disabled {
+  opacity: 0.5;
 }
 
 .title-input {

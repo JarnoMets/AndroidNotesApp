@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { User, AuthResponse } from '@/types'
 import * as api from '@/api'
+import { disconnectRealtime } from '@/composables/useRealtimeEvents'
 
 const TOKEN_KEY = 'notes_app_token'
 const USER_KEY = 'notes_app_user'
@@ -24,6 +25,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function clearAuth() {
+    disconnectRealtime()
     token.value = null
     user.value = null
     localStorage.removeItem(TOKEN_KEY)

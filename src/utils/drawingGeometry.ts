@@ -29,12 +29,37 @@ export function emptyStrokeData(
   }
 }
 
+/** Stable fallback id for legacy strokes missing `id` (same content → same id). */
+function strokeFallbackId(stroke: Record<string, unknown>, index: number): string {
+  const key = `${String(stroke.tool ?? '')}|${String(stroke.color ?? '')}|${String(stroke.width ?? '')}|${JSON.stringify(stroke.points ?? [])}`
+  let hash = 2166136261
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `legacy-${index}-${(hash >>> 0).toString(16)}`
+}
+
+function ensureStrokeIds(strokes: unknown[]): DrawingStroke[] {
+  return strokes.map((raw, index) => {
+    const stroke = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+    const id =
+      typeof stroke.id === 'string' && stroke.id.length > 0
+        ? stroke.id
+        : strokeFallbackId(stroke, index)
+    return {
+      ...(stroke as unknown as DrawingStroke),
+      id,
+    }
+  })
+}
+
 export function normalizeStrokeData(raw: unknown, fallbackWidth = 1920, fallbackHeight = 1080): StrokeData {
   if (!raw || typeof raw !== 'object') {
     return emptyStrokeData(fallbackWidth, fallbackHeight)
   }
   const obj = raw as Record<string, unknown>
-  const strokes = Array.isArray(obj.strokes) ? (obj.strokes as DrawingStroke[]) : []
+  const strokes = Array.isArray(obj.strokes) ? ensureStrokeIds(obj.strokes) : []
   return {
     version: 1,
     width: typeof obj.width === 'number' ? obj.width : fallbackWidth,

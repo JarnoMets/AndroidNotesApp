@@ -88,6 +88,8 @@ let cssH = 1
 let dpr = 1
 /** Offscreen buffer of committed strokes in screen space (rebuilt on pan/zoom/resize). */
 let layerCanvas: HTMLCanvasElement | null = null
+/** Stroke ids already baked into `layerCanvas` (document order). */
+let layeredStrokeIds: string[] = []
 const MIN_POINT_DIST_CSS = 2.5
 
 /** Active pointers for multi-touch pan/zoom. */
@@ -122,8 +124,12 @@ watch(
       return
     }
     if (drawing) return
-    strokeData.value = normalizeStrokeData(value)
-    layerDirty = true
+    const next = normalizeStrokeData(value)
+    strokeData.value = next
+    // Append-only remote/local updates: paint new strokes only — keep grid/layer.
+    if (!isAppendOnlyUpdate(next.strokes)) {
+      layerDirty = true
+    }
     schedulePaint()
   },
   { immediate: true },
@@ -282,6 +288,46 @@ function paintGrid(ctx: CanvasRenderingContext2D, view: ReturnType<typeof visibl
   ctx.restore()
 }
 
+/** True when `strokes` extends the already-layered prefix (no removals/reorders). */
+function isAppendOnlyUpdate(strokes: DrawingStroke[]): boolean {
+  if (!layerCanvas || layerDirty) return false
+  if (layeredStrokeIds.length > strokes.length) return false
+  for (let i = 0; i < layeredStrokeIds.length; i++) {
+    if (strokes[i]?.id !== layeredStrokeIds[i]) return false
+  }
+  return true
+}
+
+/** Paint only strokes not yet on the layer — does not touch the grid. */
+function appendStrokesToLayer(strokes: DrawingStroke[]) {
+  if (!layerCanvas || strokes.length === 0) return
+  const ctx = layerCanvas.getContext('2d')
+  if (!ctx) return
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.save()
+  ctx.translate(props.panX, props.panY)
+  ctx.scale(props.zoom, props.zoom)
+  const view = visibleWorldRect()
+  for (const stroke of strokes) {
+    if (strokeMaybeVisible(stroke, view)) drawStroke(ctx, stroke)
+    layeredStrokeIds.push(stroke.id)
+  }
+  ctx.restore()
+}
+
+function flushAppendedStrokes() {
+  if (layerDirty || !layerCanvas) return
+  const strokes = strokeData.value.strokes
+  if (!isAppendOnlyUpdate(strokes)) {
+    layerDirty = true
+    return
+  }
+  if (strokes.length > layeredStrokeIds.length) {
+    appendStrokesToLayer(strokes.slice(layeredStrokeIds.length))
+  }
+}
+
 function rebuildLayer() {
   if (!layerCanvas) {
     layerCanvas = document.createElement('canvas')
@@ -305,8 +351,10 @@ function rebuildLayer() {
   const view = visibleWorldRect()
   if (showGrid.value) paintGrid(ctx, view)
 
+  layeredStrokeIds = []
   for (const stroke of strokeData.value.strokes) {
     if (strokeMaybeVisible(stroke, view)) drawStroke(ctx, stroke)
+    layeredStrokeIds.push(stroke.id)
   }
   ctx.restore()
   layerDirty = false
@@ -318,7 +366,12 @@ function paint() {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  if (layerDirty || !layerCanvas) rebuildLayer()
+  if (layerDirty || !layerCanvas) {
+    rebuildLayer()
+  } else {
+    flushAppendedStrokes()
+    if (layerDirty) rebuildLayer()
+  }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   if (layerCanvas) {
@@ -590,7 +643,7 @@ function onPointerUp(event: PointerEvent) {
     strokes: [...strokeData.value.strokes, currentStroke],
   }
   currentStroke = null
-  layerDirty = true
+  // Append the finished stroke onto the existing layer (no grid rebuild).
   schedulePaint()
   commit()
 }
@@ -682,6 +735,16 @@ function clear() {
   commit()
 }
 
+function clearHistory() {
+  undoStack.value = []
+  redoStack.value = []
+  emitHistory()
+}
+
+function isDrawing() {
+  return drawing
+}
+
 function exportPreviewBlob(region?: CropRect | null): Promise<Blob | null> {
   const crop = region && region.width >= 1 && region.height >= 1
     ? region
@@ -760,6 +823,8 @@ defineExpose({
   undo,
   redo,
   clear,
+  clearHistory,
+  isDrawing,
   canUndo,
   canRedo,
   exportPreviewBlob,

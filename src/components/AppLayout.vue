@@ -23,14 +23,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import BottomNav from '@/components/BottomNav.vue'
 import { useIsPhoneLandscape, useIsTablet } from '@/composables/useMediaQuery'
+import { subscribeToRealtimeEvents, type RealtimeEvent } from '@/composables/useRealtimeEvents'
+import { useNotesStore } from '@/stores/notes'
+import { useDrawingsStore } from '@/stores/drawings'
 
 const route = useRoute()
 const isTablet = useIsTablet()
 const isPhoneLandscape = useIsPhoneLandscape()
+const notesStore = useNotesStore()
+const drawingsStore = useDrawingsStore()
 
 const isNotes = computed(() => route.path.startsWith('/notes'))
 const isDrawings = computed(() => route.path.startsWith('/drawings'))
@@ -48,6 +53,56 @@ const showBottomNav = computed(() => {
 
 /** Editors need a fixed-height flex shell; list pages scroll with the document. */
 const fillHeight = computed(() => hideChrome.value || isTablet.value)
+
+let unsubscribeRealtime: (() => void) | null = null
+let notesTreeTimer: ReturnType<typeof setTimeout> | null = null
+let drawingsTreeTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleNotesTreeRefresh() {
+  if (notesTreeTimer) clearTimeout(notesTreeTimer)
+  notesTreeTimer = setTimeout(() => {
+    notesTreeTimer = null
+    void notesStore.fetchTree()
+  }, 400)
+}
+
+function scheduleDrawingsTreeRefresh() {
+  if (drawingsTreeTimer) clearTimeout(drawingsTreeTimer)
+  drawingsTreeTimer = setTimeout(() => {
+    drawingsTreeTimer = null
+    void drawingsStore.fetchTree()
+  }, 400)
+}
+
+function handleRealtimeEvent(event: RealtimeEvent) {
+  if (event.topic === 'system' && event.action === 'resync_required') {
+    scheduleNotesTreeRefresh()
+    scheduleDrawingsTreeRefresh()
+    return
+  }
+  if (event.topic === 'note' || event.topic === 'folder') {
+    scheduleNotesTreeRefresh()
+    return
+  }
+  // Stroke autosaves are noisy — don't thrash the list for them.
+  if (event.topic === 'drawing' && event.action === 'strokes_updated') {
+    return
+  }
+  if (event.topic === 'drawing' || event.topic === 'drawing_folder') {
+    scheduleDrawingsTreeRefresh()
+  }
+}
+
+onMounted(() => {
+  unsubscribeRealtime = subscribeToRealtimeEvents(handleRealtimeEvent)
+})
+
+onUnmounted(() => {
+  unsubscribeRealtime?.()
+  unsubscribeRealtime = null
+  if (notesTreeTimer) clearTimeout(notesTreeTimer)
+  if (drawingsTreeTimer) clearTimeout(drawingsTreeTimer)
+})
 </script>
 
 <style scoped>

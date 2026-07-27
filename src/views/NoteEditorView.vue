@@ -222,6 +222,7 @@ import TextAlign from '@tiptap/extension-text-align'
 import TaskList from '@tiptap/extension-task-list'
 import TaskItem from '@tiptap/extension-task-item'
 import { useNotesStore } from '@/stores/notes'
+import { subscribeToRealtimeEvents, type RealtimeEvent } from '@/composables/useRealtimeEvents'
 
 defineProps<{
   embedded?: boolean
@@ -407,13 +408,29 @@ function handleOutsideClick(event: MouseEvent) {
   }
 }
 
+let unsubscribeRealtime: (() => void) | null = null
+
+function handleRealtimeEvent(event: RealtimeEvent) {
+  if (event.topic === 'system' && event.action === 'resync_required') {
+    if (!isDirty.value) void loadNote()
+    return
+  }
+  if (event.topic !== 'note' || event.note_id !== noteId.value) return
+  if (event.action === 'deleted') return
+  if (isDirty.value) return
+  void loadNote()
+}
+
 onMounted(() => {
   loadNote()
   document.addEventListener('click', handleOutsideClick)
+  unsubscribeRealtime = subscribeToRealtimeEvents(handleRealtimeEvent)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleOutsideClick)
+  unsubscribeRealtime?.()
+  unsubscribeRealtime = null
   if (saveTimeout.value) {
     clearTimeout(saveTimeout.value)
   }
