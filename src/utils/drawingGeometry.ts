@@ -130,6 +130,6 @@ export function ensureCanvasFitsPoint(
   return { data, dx: 0, dy: 0 }
 }
 
-export function isShapeTool(tool: string): tool is 'line' | 'rect' | 'ellipse' {
-  return tool === 'line' || tool === 'rect' || tool === 'ellipse'
+export function isShapeTool(tool: string): tool is 'line' | 'arrow' | 'rect' | 'ellipse' {
+  return tool === 'line' || tool === 'arrow' || tool === 'rect' || tool === 'ellipse'
 }

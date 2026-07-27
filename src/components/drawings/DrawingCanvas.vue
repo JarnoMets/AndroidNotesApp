@@ -2,12 +2,14 @@
   <div
     ref="viewportRef"
     class="drawing-viewport"
-    :class="{ panning: panning || spaceHeld }"
+    :class="{ panning: panning || spaceHeld || pinchActive }"
     @wheel.prevent="onWheel"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
+    @lostpointercapture="onLostCapture"
+    @auxclick.prevent
   >
     <canvas ref="canvasRef" class="drawing-canvas" />
   </div>
@@ -88,12 +90,20 @@ let dpr = 1
 let layerCanvas: HTMLCanvasElement | null = null
 const MIN_POINT_DIST_CSS = 2.5
 
+/** Active pointers for multi-touch pan/zoom. */
+const activePointers = new Map<number, { x: number; y: number }>()
+let pinchActive = false
+let pinchStartDist = 0
+let pinchStartZoom = 1
+let pinchStartWorldX = 0
+let pinchStartWorldY = 0
+
 const canUndo = computed(() => undoStack.value.length > 0)
 const canRedo = computed(() => redoStack.value.length > 0)
 const showGrid = computed(() => props.showGrid === true)
 
 const cursor = computed(() => {
-  if (spaceHeld || panning || props.tool === 'pan') return 'grab'
+  if (spaceHeld || panning || pinchActive || props.tool === 'pan') return 'grab'
   if (props.tool === 'select') return 'crosshair'
   if (props.tool === 'eraser') return 'cell'
   return 'crosshair'
@@ -354,22 +364,132 @@ function preparePoint(event: PointerEvent): StrokePoint {
 
 function isPanGesture(event?: PointerEvent): boolean {
   if (spaceHeld || props.tool === 'pan') return true
-  // Two-finger / middle button handled elsewhere; single touch with pan tool only
-  if (event && event.pointerType === 'touch' && (event as PointerEvent & { isPrimary?: boolean })) {
-    // keep default
-  }
+  if (event && (event.button === 1 || (event.buttons & 4) !== 0)) return true
   return false
 }
 
+function cancelInProgressInk() {
+  if (drawing) {
+    drawing = false
+    currentStroke = null
+    // Drop the history snapshot taken at stroke start.
+    undoStack.value.pop()
+    emitHistory()
+    schedulePaint()
+  }
+  if (selecting) {
+    selecting = false
+    selectionStart = null
+    selectionRect.value = null
+    schedulePaint()
+  }
+  if (panning) {
+    panning = false
+    syncPanClass()
+  }
+}
+
+function pinchMetrics() {
+  const pts = [...activePointers.values()]
+  if (pts.length < 2) return null
+  const [a, b] = pts
+  return {
+    midX: (a.x + b.x) / 2,
+    midY: (a.y + b.y) / 2,
+    dist: Math.hypot(b.x - a.x, b.y - a.y),
+  }
+}
+
+function syncPanClass() {
+  viewportRef.value?.classList.toggle('panning', panning || pinchActive || spaceHeld)
+  if (viewportRef.value) {
+    viewportRef.value.style.cursor =
+      panning || pinchActive || spaceHeld || props.tool === 'pan'
+        ? panning || pinchActive
+          ? 'grabbing'
+          : 'grab'
+        : props.tool === 'select'
+          ? 'crosshair'
+          : props.tool === 'eraser'
+            ? 'cell'
+            : 'crosshair'
+  }
+}
+
+function beginPinch() {
+  const m = pinchMetrics()
+  if (!m || m.dist < 8) return
+  cancelInProgressInk()
+  const viewport = viewportRef.value
+  if (!viewport) return
+  const rect = viewport.getBoundingClientRect()
+  const localX = m.midX - rect.left
+  const localY = m.midY - rect.top
+  pinchActive = true
+  pinchStartDist = m.dist
+  pinchStartZoom = props.zoom
+  pinchStartWorldX = (localX - props.panX) / props.zoom
+  pinchStartWorldY = (localY - props.panY) / props.zoom
+  syncPanClass()
+}
+
+function updatePinch() {
+  if (!pinchActive) return
+  const m = pinchMetrics()
+  const viewport = viewportRef.value
+  if (!m || !viewport || pinchStartDist < 8) return
+  const rect = viewport.getBoundingClientRect()
+  const localX = m.midX - rect.left
+  const localY = m.midY - rect.top
+  const zoom = clampZoom(pinchStartZoom * (m.dist / pinchStartDist), 0.08, 8)
+  emit('update:zoom', zoom)
+  emit('update:panX', localX - pinchStartWorldX * zoom)
+  emit('update:panY', localY - pinchStartWorldY * zoom)
+}
+
+function endPinch() {
+  pinchActive = false
+  syncPanClass()
+}
+
+function startPan(event: PointerEvent) {
+  panning = true
+  panStartX = event.clientX
+  panStartY = event.clientY
+  panOriginX = props.panX
+  panOriginY = props.panY
+  syncPanClass()
+}
+
+function movePan(event: PointerEvent) {
+  emit('update:panX', panOriginX + (event.clientX - panStartX))
+  emit('update:panY', panOriginY + (event.clientY - panStartY))
+}
+
+function endPan(_event?: PointerEvent) {
+  panning = false
+  syncPanClass()
+}
+
 function onPointerDown(event: PointerEvent) {
+  // Middle mouse: block autoscroll; touch: keep WebView from scrolling.
+  if (event.button === 1 || event.pointerType === 'touch') {
+    event.preventDefault()
+  }
+
+  activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  viewportRef.value?.setPointerCapture(event.pointerId)
+
+  if (activePointers.size >= 2) {
+    beginPinch()
+    return
+  }
+
   if (event.button === 1 || isPanGesture(event) || props.tool === 'pan') {
     startPan(event)
     return
   }
   if (event.button !== 0) return
-
-  const canvas = canvasRef.value
-  canvas?.setPointerCapture(event.pointerId)
 
   if (props.tool === 'select') {
     selecting = true
@@ -401,6 +521,16 @@ function shouldKeepPoint(prev: StrokePoint | undefined, next: StrokePoint): bool
 }
 
 function onPointerMove(event: PointerEvent) {
+  if (activePointers.has(event.pointerId)) {
+    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  }
+
+  if (pinchActive || activePointers.size >= 2) {
+    if (!pinchActive && activePointers.size >= 2) beginPinch()
+    updatePinch()
+    return
+  }
+
   if (panning) {
     movePan(event)
     return
@@ -430,6 +560,14 @@ function onPointerMove(event: PointerEvent) {
 }
 
 function onPointerUp(event: PointerEvent) {
+  activePointers.delete(event.pointerId)
+  releaseCapture(event)
+
+  if (pinchActive) {
+    if (activePointers.size < 2) endPinch()
+    return
+  }
+
   if (panning) {
     endPan(event)
     return
@@ -442,7 +580,6 @@ function onPointerUp(event: PointerEvent) {
     }
     schedulePaint()
     emitSelectionChange()
-    releaseCapture(event)
     return
   }
   if (!drawing || !currentStroke) return
@@ -456,32 +593,14 @@ function onPointerUp(event: PointerEvent) {
   layerDirty = true
   schedulePaint()
   commit()
-  releaseCapture(event)
+}
+
+function onLostCapture(event: PointerEvent) {
+  activePointers.delete(event.pointerId)
+  if (pinchActive && activePointers.size < 2) endPinch()
 }
 
 function releaseCapture(event: PointerEvent) {
-  const canvas = canvasRef.value
-  if (canvas?.hasPointerCapture(event.pointerId)) {
-    canvas.releasePointerCapture(event.pointerId)
-  }
-}
-
-function startPan(event: PointerEvent) {
-  panning = true
-  panStartX = event.clientX
-  panStartY = event.clientY
-  panOriginX = props.panX
-  panOriginY = props.panY
-  viewportRef.value?.setPointerCapture(event.pointerId)
-}
-
-function movePan(event: PointerEvent) {
-  emit('update:panX', panOriginX + (event.clientX - panStartX))
-  emit('update:panY', panOriginY + (event.clientY - panStartY))
-}
-
-function endPan(event: PointerEvent) {
-  panning = false
   const viewport = viewportRef.value
   if (viewport?.hasPointerCapture(event.pointerId)) {
     viewport.releasePointerCapture(event.pointerId)
@@ -512,6 +631,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (event.code === 'Space' && !spaceHeld) {
     event.preventDefault()
     spaceHeld = true
+    syncPanClass()
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
     event.preventDefault()
@@ -527,7 +647,10 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 function onKeyUp(event: KeyboardEvent) {
-  if (event.code === 'Space') spaceHeld = false
+  if (event.code === 'Space') {
+    spaceHeld = false
+    syncPanClass()
+  }
 }
 
 function undo() {

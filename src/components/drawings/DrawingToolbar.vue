@@ -6,6 +6,7 @@
       <button type="button" class="tool-btn" :class="{ active: tool === 'highlighter' }" title="Highlighter" @click="emit('update:tool', 'highlighter')">Highlight</button>
       <button type="button" class="tool-btn" :class="{ active: tool === 'eraser' }" title="Eraser" @click="emit('update:tool', 'eraser')">Eraser</button>
       <button type="button" class="tool-btn" :class="{ active: tool === 'line' }" title="Line" @click="emit('update:tool', 'line')">Line</button>
+      <button type="button" class="tool-btn" :class="{ active: tool === 'arrow' }" title="Arrow" @click="emit('update:tool', 'arrow')">Arrow</button>
       <button type="button" class="tool-btn" :class="{ active: tool === 'rect' }" title="Rectangle" @click="emit('update:tool', 'rect')">Rect</button>
       <button type="button" class="tool-btn" :class="{ active: tool === 'ellipse' }" title="Ellipse" @click="emit('update:tool', 'ellipse')">Oval</button>
       <button type="button" class="tool-btn" :class="{ active: tool === 'select' }" title="Select" @click="emit('update:tool', 'select')">Select</button>

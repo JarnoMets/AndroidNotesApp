@@ -67,7 +67,7 @@ export interface NotesTree {
 }
 
 // Drawing types (stroke schema v1 — shared with Notes web)
-export type StrokeKind = 'pen' | 'highlighter' | 'eraser' | 'line' | 'rect' | 'ellipse'
+export type StrokeKind = 'pen' | 'highlighter' | 'eraser' | 'line' | 'arrow' | 'rect' | 'ellipse'
 export type DrawingTool = StrokeKind | 'select' | 'pan'
 export type StrokePoint = [number, number, number?]
 

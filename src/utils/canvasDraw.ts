@@ -110,6 +110,8 @@ function drawShapeStroke(ctx: CanvasRenderingContext2D, stroke: DrawingStroke) {
     ctx.moveTo(x0, y0)
     ctx.lineTo(x1, y1)
     ctx.stroke()
+  } else if (stroke.tool === 'arrow') {
+    drawArrowHead(ctx, x0, y0, x1, y1, stroke.width)
   } else if (stroke.tool === 'rect') {
     ctx.strokeRect(x, y, w, h)
   } else if (stroke.tool === 'ellipse') {
@@ -118,6 +120,41 @@ function drawShapeStroke(ctx: CanvasRenderingContext2D, stroke: DrawingStroke) {
     ctx.stroke()
   }
   ctx.restore()
+}
+
+function drawArrowHead(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  width: number,
+) {
+  const dx = x1 - x0
+  const dy = y1 - y0
+  const len = Math.hypot(dx, dy)
+  if (len < 0.5) return
+
+  const angle = Math.atan2(dy, dx)
+  const headLen = Math.max(width * 3.5, 10)
+  const headHalf = Math.PI / 7
+  // Stop the shaft just before the tip so it doesn't poke through the head.
+  const shaftEnd = Math.max(len - headLen * 0.85, 0)
+  const sx = x0 + Math.cos(angle) * shaftEnd
+  const sy = y0 + Math.sin(angle) * shaftEnd
+
+  ctx.beginPath()
+  ctx.moveTo(x0, y0)
+  ctx.lineTo(sx, sy)
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.moveTo(x1, y1)
+  ctx.lineTo(x1 - headLen * Math.cos(angle - headHalf), y1 - headLen * Math.sin(angle - headHalf))
+  ctx.lineTo(x1 - headLen * Math.cos(angle + headHalf), y1 - headLen * Math.sin(angle + headHalf))
+  ctx.closePath()
+  ctx.fillStyle = ctx.strokeStyle
+  ctx.fill()
 }
 
 export function drawSelection(ctx: CanvasRenderingContext2D, rect: CropRect) {
