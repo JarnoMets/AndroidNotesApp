@@ -1,8 +1,14 @@
 export interface RealtimeEvent {
   topic: string
   action: string
+  board_id?: string | null
+  card_id?: string | null
   drawing_id?: string | null
+  drawing_folder_id?: string | null
   note_id?: string | null
+  folder_id?: string | null
+  graph_id?: string | null
+  graph_folder_id?: string | null
   emitted_at?: string
 }
 

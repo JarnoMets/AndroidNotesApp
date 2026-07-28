@@ -171,12 +171,18 @@
         </div>
       </div>
 
-      <!-- Editor -->
+      <!-- Editor / read view -->
       <div class="editor-wrapper" @click="handleEditorClick">
-        <editor-content 
-          :editor="editor" 
+        <div
+          v-if="!isEditing"
+          ref="noteViewRef"
+          class="note-markdown-view"
+          v-html="readModeHtml"
+        />
+        <editor-content
+          v-else
+          :editor="editor"
           class="tiptap-editor"
-          :class="{ 'read-only': !isEditing }"
         />
       </div>
     </div>
@@ -237,6 +243,9 @@ import {
   looksLikeHtml,
   stripTodoComments,
 } from '@/utils/noteContent'
+import { markdownToHtml } from '@/utils/noteMarkdown'
+import { mountMermaidViewers, unmountMermaidViewers } from '@/utils/mermaidRender'
+import { subscribeToRealtimeEvents, type RealtimeEvent } from '@/composables/useRealtimeEvents'
 
 defineProps<{
   embedded?: boolean
@@ -258,6 +267,16 @@ const suppressEditorUpdates = ref(false)
 const saveTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
 const renameInput = ref<HTMLInputElement | null>(null)
+const noteViewRef = ref<HTMLElement | null>(null)
+const lastLocalSaveAt = ref(0)
+let unsubscribeRealtime: (() => void) | null = null
+
+const readModeHtml = computed(() => {
+  if (!currentNote.value?.content) return ''
+  const raw = currentNote.value.content
+  if (looksLikeHtml(raw)) return raw
+  return markdownToHtml(stripTodoComments(raw))
+})
 
 const currentNote = computed(() => notesStore.currentNote)
 const noteId = computed(() => route.params.id as string)
@@ -357,10 +376,41 @@ async function loadNote() {
   if (currentNote.value) {
     setEditorFromApiContent(currentNote.value.content || '')
     isDirty.value = false
+    if (!isEditing.value) {
+      await nextTick()
+      mountMermaidViewers(noteViewRef.value)
+    }
   }
 }
 
+async function softReloadFromRemote() {
+  if (isDirty.value || isEditing.value) return
+  if (Date.now() - lastLocalSaveAt.value < 2000) return
+  await notesStore.fetchNote(noteId.value)
+  if (!currentNote.value) return
+  setEditorFromApiContent(currentNote.value.content || '')
+  if (!isEditing.value) {
+    await nextTick()
+    mountMermaidViewers(noteViewRef.value)
+  }
+}
+
+function handleRealtimeEvent(event: RealtimeEvent) {
+  if (event.topic !== 'note') return
+  if (event.note_id !== noteId.value) return
+  if (event.action === 'deleted') return
+  void softReloadFromRemote()
+}
+
+watch(readModeHtml, async () => {
+  if (!isEditing.value) {
+    await nextTick()
+    mountMermaidViewers(noteViewRef.value)
+  }
+})
+
 function startEditing() {
+  unmountMermaidViewers(noteViewRef.value)
   isEditing.value = true
   editor.value?.setEditable(true)
   editor.value?.commands.focus('end')
@@ -372,6 +422,7 @@ function stopEditing() {
   if (isDirty.value) {
     void flushPendingSave()
   }
+  nextTick(() => mountMermaidViewers(noteViewRef.value))
 }
 
 function handleEditorClick(event: MouseEvent) {
@@ -420,6 +471,7 @@ async function saveNote() {
   if (!currentNote.value || !editor.value) return
   const content = getApiContentFromEditor()
   await notesStore.updateNote(currentNote.value.id, { content })
+  lastLocalSaveAt.value = Date.now()
   isDirty.value = false
 }
 
@@ -499,6 +551,13 @@ function handleOutsideClick(event: MouseEvent) {
 }
 
 onMounted(() => {
+  ;(window as unknown as { __openNote?: (id: string) => void }).__openNote = (id: string) => {
+    router.push(`/notes/${id}`)
+  }
+  ;(window as unknown as { __openDrawing?: (id: string) => void }).__openDrawing = (id: string) => {
+    router.push(`/drawings/${id}`)
+  }
+  unsubscribeRealtime = subscribeToRealtimeEvents(handleRealtimeEvent)
   loadNote()
   document.addEventListener('click', handleOutsideClick)
 })
@@ -514,7 +573,10 @@ onBeforeRouteLeave(async () => {
 })
 
 onBeforeUnmount(() => {
+  unsubscribeRealtime?.()
+  unsubscribeRealtime = null
   document.removeEventListener('click', handleOutsideClick)
+  unmountMermaidViewers(noteViewRef.value)
   if (saveTimeout.value) {
     clearTimeout(saveTimeout.value)
   }
@@ -760,6 +822,56 @@ onBeforeUnmount(() => {
   flex: 1;
   overflow-y: auto;
   padding: 1rem;
+}
+
+.note-markdown-view {
+  min-height: 100%;
+  color: var(--text-primary);
+  line-height: 1.7;
+  font-size: 1rem;
+}
+
+.note-markdown-view :deep(h1) {
+  font-size: 1.75em;
+  margin: 1em 0 0.5em;
+  font-weight: 700;
+}
+
+.note-markdown-view :deep(h2) {
+  font-size: 1.4em;
+  margin: 1em 0 0.5em;
+  font-weight: 600;
+}
+
+.note-markdown-view :deep(h3) {
+  font-size: 1.15em;
+  margin: 1em 0 0.5em;
+  font-weight: 600;
+}
+
+.note-markdown-view :deep(p) {
+  margin: 0.75em 0;
+}
+
+.note-markdown-view :deep(pre) {
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  padding: 0.75rem;
+  overflow-x: auto;
+}
+
+.note-markdown-view :deep(code) {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+}
+
+.note-markdown-view :deep(.md-link) {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.note-markdown-view :deep(.note-mermaid) {
+  margin: 0.75rem 0;
 }
 
 .tiptap-editor {

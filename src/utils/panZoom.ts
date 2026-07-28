@@ -27,3 +27,24 @@ export function zoomAtPoint(
     panY: localY - worldY * zoom,
   }
 }
+
+export function fitContentToViewport(
+  viewport: HTMLElement,
+  contentWidth: number,
+  contentHeight: number,
+  padding = 32,
+): PanZoomState {
+  const zoom = clampZoom(
+    Math.min(
+      (viewport.clientWidth - padding * 2) / Math.max(contentWidth, 1),
+      (viewport.clientHeight - padding * 2) / Math.max(contentHeight, 1),
+    ),
+    0.15,
+    2,
+  )
+  return {
+    zoom,
+    panX: (viewport.clientWidth - contentWidth * zoom) / 2,
+    panY: (viewport.clientHeight - contentHeight * zoom) / 2,
+  }
+}

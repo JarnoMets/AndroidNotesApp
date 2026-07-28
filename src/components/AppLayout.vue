@@ -25,13 +25,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import BottomNav from '@/components/BottomNav.vue'
 import { useDrawingUiStore } from '@/stores/drawingUi'
+import { useChatStore } from '@/stores/chat'
+import { useRealtimeSync } from '@/composables/useRealtimeSync'
 import { useIsPhoneLandscape, useIsTablet } from '@/composables/useMediaQuery'
 
 const route = useRoute()
+const chatStore = useChatStore()
+useRealtimeSync()
 const isTablet = useIsTablet()
 const isPhoneLandscape = useIsPhoneLandscape()
 const drawingUi = useDrawingUiStore()
@@ -60,6 +64,12 @@ const showBottomNav = computed(() => {
 
 /** Editors need a fixed-height flex shell; list pages scroll with the document. */
 const fillHeight = computed(() => hideChrome.value || isTablet.value)
+
+watch(
+  () => route.fullPath,
+  () => chatStore.updateContextFromRoute(route),
+  { immediate: true },
+)
 </script>
 
 <style scoped>

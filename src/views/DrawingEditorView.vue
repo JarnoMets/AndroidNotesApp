@@ -400,7 +400,13 @@ function handleRealtimeEvent(event: RealtimeEvent) {
     return
   }
   if (event.topic !== 'drawing' || event.drawing_id !== activeId()) return
-  if (event.action === 'strokes_updated') scheduleStrokeSync()
+  if (event.action === 'strokes_updated') {
+    scheduleStrokeSync()
+    return
+  }
+  if (event.action === 'updated' || event.action === 'moved') {
+    void load()
+  }
 }
 
 watch(

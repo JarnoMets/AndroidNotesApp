@@ -197,8 +197,12 @@ export function buildChatContext(base: ChatContext = {}): ChatContext {
   }
 }
 
-export async function chatSend(message: string, context?: ChatContext): Promise<{ task_id: string }> {
-  return invoke('chat_send', { message, context: context ?? null })
+export async function chatSend(
+  message: string,
+  context?: ChatContext | null,
+  sessionId?: string | null,
+): Promise<{ task_id: string; session_id: string }> {
+  return invoke('chat_send', { message, context: context ?? null, sessionId: sessionId ?? null })
 }
 
 export async function chatPollTask(taskId: string): Promise<{
@@ -207,6 +211,64 @@ export async function chatPollTask(taskId: string): Promise<{
   error?: string | null
 }> {
   return invoke('chat_poll_task', { taskId })
+}
+
+export interface ChatSessionSummary {
+  id: string
+  title: string
+  updated_at: string
+  message_count: number
+  preview?: string | null
+}
+
+export interface ChatSessionDetail {
+  id: string
+  title: string
+  messages: Array<{
+    id: string
+    role: string
+    content: string
+    display_text?: string | null
+    error?: string | null
+    created_at: string
+  }>
+}
+
+export async function chatListSessions(): Promise<ChatSessionSummary[]> {
+  return invoke('chat_list_sessions')
+}
+
+export async function chatCreateSession(): Promise<{ id: string; title: string }> {
+  return invoke('chat_create_session')
+}
+
+export async function chatGetSession(sessionId: string): Promise<ChatSessionDetail> {
+  return invoke('chat_get_session', { sessionId })
+}
+
+export async function chatDeleteSession(sessionId: string): Promise<void> {
+  return invoke('chat_delete_session', { sessionId })
+}
+
+export async function chatAppendMessage(
+  sessionId: string,
+  body: { role: string; content: string; displayText?: string; error?: string },
+): Promise<void> {
+  await invoke('chat_append_message', {
+    sessionId,
+    role: body.role,
+    content: body.content,
+    displayText: body.displayText,
+    error: body.error,
+  })
+}
+
+export async function chatGetMemory(): Promise<{ content: string }> {
+  return invoke('chat_get_memory')
+}
+
+export async function chatClearMemory(): Promise<void> {
+  return invoke('chat_clear_memory')
 }
 
 export async function pollChatTask(taskId: string, timeoutMs = 300000): Promise<string> {

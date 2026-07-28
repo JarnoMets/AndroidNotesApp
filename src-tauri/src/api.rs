@@ -927,7 +927,8 @@ pub async fn chat_send(
     state: State<'_, ApiState>,
     message: String,
     context: Option<serde_json::Value>,
-) -> Result<TaskIdResponse, String> {
+    session_id: Option<String>,
+) -> Result<serde_json::Value, String> {
     let client = get_client()?;
     let base_url = get_base_url(&state)?;
     let token = get_auth_header(&state).ok_or("Not authenticated")?;
@@ -935,6 +936,7 @@ pub async fn chat_send(
     let body = serde_json::json!({
         "message": message,
         "context": context,
+        "session_id": session_id,
     });
 
     let response = client
@@ -973,6 +975,124 @@ pub async fn chat_poll_task(
         response.json().await.map_err(|e| e.to_string())
     } else {
         Err("Failed to poll chat task".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn chat_list_sessions(state: State<'_, ApiState>) -> Result<serde_json::Value, String> {
+    chat_get_json(&state, "GET", "/chat/sessions", None).await
+}
+
+#[tauri::command]
+pub async fn chat_create_session(state: State<'_, ApiState>) -> Result<serde_json::Value, String> {
+    chat_get_json(&state, "POST", "/chat/sessions", Some(serde_json::json!({}))).await
+}
+
+#[tauri::command]
+pub async fn chat_get_session(
+    state: State<'_, ApiState>,
+    session_id: String,
+) -> Result<serde_json::Value, String> {
+    chat_get_json(
+        &state,
+        "GET",
+        &format!("/chat/sessions/{}", session_id),
+        None,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn chat_delete_session(
+    state: State<'_, ApiState>,
+    session_id: String,
+) -> Result<(), String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    let response = client
+        .delete(format!("{}/chat/sessions/{}", base_url, session_id))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(response.text().await.unwrap_or_default())
+    }
+}
+
+#[tauri::command]
+pub async fn chat_append_message(
+    state: State<'_, ApiState>,
+    session_id: String,
+    role: String,
+    content: String,
+    display_text: Option<String>,
+    error: Option<String>,
+) -> Result<serde_json::Value, String> {
+    chat_get_json(
+        &state,
+        "POST",
+        &format!("/chat/sessions/{}/messages", session_id),
+        Some(serde_json::json!({
+            "role": role,
+            "content": content,
+            "display_text": display_text,
+            "error": error,
+        })),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn chat_get_memory(state: State<'_, ApiState>) -> Result<serde_json::Value, String> {
+    chat_get_json(&state, "GET", "/chat/memory", None).await
+}
+
+#[tauri::command]
+pub async fn chat_clear_memory(state: State<'_, ApiState>) -> Result<(), String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+    let response = client
+        .delete(format!("{}/chat/memory", base_url))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(response.text().await.unwrap_or_default())
+    }
+}
+
+async fn chat_get_json(
+    state: &State<'_, ApiState>,
+    method: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(state)?;
+    let token = get_auth_header(state).ok_or("Not authenticated")?;
+    let url = format!("{}{}", base_url, path);
+    let mut req = match method {
+        "POST" => client.post(&url),
+        "GET" => client.get(&url),
+        _ => return Err("Unsupported method".into()),
+    };
+    req = req.header("Authorization", format!("Bearer {}", token));
+    if let Some(body) = body {
+        req = req.json(&body);
+    }
+    let response = req.send().await.map_err(|e| e.to_string())?;
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err(response.text().await.unwrap_or_default())
     }
 }
 
