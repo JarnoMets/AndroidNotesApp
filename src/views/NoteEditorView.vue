@@ -41,6 +41,14 @@
         </svg>
         {{ currentNote?.is_important ? 'Remove from important' : 'Mark as important' }}
       </button>
+      <button @click="createNoteInFolder">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+          <line x1="12" y1="11" x2="12" y2="17"/>
+          <line x1="9" y1="14" x2="15" y2="14"/>
+        </svg>
+        New note in folder
+      </button>
       <button @click="showRenameModal = true; showMenu = false">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
@@ -208,7 +216,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Underline from '@tiptap/extension-underline'
@@ -220,8 +228,15 @@ import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
 import TextAlign from '@tiptap/extension-text-align'
 import TaskList from '@tiptap/extension-task-list'
-import TaskItem from '@tiptap/extension-task-item'
+import { Markdown } from '@tiptap/markdown'
 import { useNotesStore } from '@/stores/notes'
+import { WikiLink } from '@/extensions/WikiLink'
+import { TaskItemWithTodoId, applyTodoIdsToEditor } from '@/extensions/TaskItemWithTodoId'
+import {
+  extractTodoIdsInOrder,
+  looksLikeHtml,
+  stripTodoComments,
+} from '@/utils/noteContent'
 
 defineProps<{
   embedded?: boolean
@@ -239,6 +254,7 @@ const isEditingTitle = ref(false)
 const editedTitle = ref('')
 const renameValue = ref('')
 const isDirty = ref(false)
+const suppressEditorUpdates = ref(false)
 const saveTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 const titleInput = ref<HTMLInputElement | null>(null)
 const renameInput = ref<HTMLInputElement | null>(null)
@@ -255,28 +271,69 @@ const editor = useEditor({
     TextStyle,
     Color,
     Highlight.configure({ multicolor: true }),
-    Link.configure({ 
+    Link.configure({
       openOnClick: true,
-      HTMLAttributes: { class: 'editor-link' }
+      HTMLAttributes: { class: 'editor-link' },
     }),
-    Image.configure({ 
+    Image.configure({
       inline: true,
-      HTMLAttributes: { class: 'editor-image' }
+      HTMLAttributes: { class: 'editor-image' },
     }),
     Placeholder.configure({ placeholder: 'Start writing...' }),
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     TaskList.configure({ HTMLAttributes: { class: 'task-list' } }),
-    TaskItem.configure({ nested: true, HTMLAttributes: { class: 'task-item' } }),
+    TaskItemWithTodoId.configure({ nested: true, HTMLAttributes: { class: 'task-item' } }),
+    WikiLink,
+    Markdown,
   ],
   content: '',
   editable: false,
   onUpdate: () => {
+    if (suppressEditorUpdates.value) return
     if (isEditing.value) {
       isDirty.value = true
       debouncedSave()
     }
   },
 })
+
+function setEditorFromApiContent(raw: string) {
+  const ed = editor.value
+  if (!ed) return
+
+  suppressEditorUpdates.value = true
+  try {
+    if (!raw) {
+      ed.commands.setContent('', { emitUpdate: false })
+      return
+    }
+
+    if (looksLikeHtml(raw)) {
+      ed.commands.setContent(raw, { contentType: 'html', emitUpdate: false })
+      applyTodoIdsToEditor(ed)
+      return
+    }
+
+    const todoIds = extractTodoIdsInOrder(raw)
+    const markdown = stripTodoComments(raw)
+    ed.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false })
+    applyTodoIdsToEditor(ed, todoIds)
+  } finally {
+    suppressEditorUpdates.value = false
+  }
+}
+
+function getApiContentFromEditor(): string {
+  const ed = editor.value
+  if (!ed) return ''
+  suppressEditorUpdates.value = true
+  try {
+    applyTodoIdsToEditor(ed)
+  } finally {
+    suppressEditorUpdates.value = false
+  }
+  return ed.getMarkdown()
+}
 
 function formatDate(dateString: string): string {
   const date = new Date(dateString)
@@ -298,7 +355,7 @@ function formatDate(dateString: string): string {
 async function loadNote() {
   await notesStore.fetchNote(noteId.value)
   if (currentNote.value) {
-    editor.value?.commands.setContent(currentNote.value.content || '')
+    setEditorFromApiContent(currentNote.value.content || '')
     isDirty.value = false
   }
 }
@@ -313,11 +370,27 @@ function stopEditing() {
   isEditing.value = false
   editor.value?.setEditable(false)
   if (isDirty.value) {
-    saveNote()
+    void flushPendingSave()
   }
 }
 
-function handleEditorClick() {
+function handleEditorClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  const wiki = target?.closest?.('a.wiki-link') as HTMLElement | null
+  if (wiki) {
+    event.preventDefault()
+    const type = wiki.getAttribute('data-wiki-type')
+    const id = wiki.getAttribute('data-wiki-id')
+    if (type === 'note' && id) {
+      router.push(`/notes/${id}`)
+      return
+    }
+    if (type === 'drawing' && id) {
+      router.push(`/drawings/${id}`)
+      return
+    }
+  }
+
   if (!isEditing.value) return
   isEditingTitle.value = false
 }
@@ -345,9 +418,29 @@ function debouncedSave() {
 
 async function saveNote() {
   if (!currentNote.value || !editor.value) return
-  const content = editor.value.getHTML()
+  const content = getApiContentFromEditor()
   await notesStore.updateNote(currentNote.value.id, { content })
   isDirty.value = false
+}
+
+async function flushPendingSave() {
+  if (saveTimeout.value) {
+    clearTimeout(saveTimeout.value)
+    saveTimeout.value = null
+  }
+  if (isDirty.value) {
+    await saveNote()
+  }
+}
+
+async function createNoteInFolder() {
+  showMenu.value = false
+  if (!currentNote.value) return
+  await flushPendingSave()
+  const note = await notesStore.createNote('Untitled note', currentNote.value.folder_id)
+  if (note) {
+    router.push(`/notes/${note.id}`)
+  }
 }
 
 async function toggleImportant() {
@@ -371,10 +464,8 @@ async function confirmDelete() {
   router.push('/notes')
 }
 
-function goBack() {
-  if (isDirty.value) {
-    saveNote()
-  }
+async function goBack() {
+  await flushPendingSave()
   notesStore.clearCurrentNote()
   router.push('/notes')
 }
@@ -412,14 +503,22 @@ onMounted(() => {
   document.addEventListener('click', handleOutsideClick)
 })
 
+watch(noteId, async () => {
+  await flushPendingSave()
+  isEditing.value = false
+  loadNote()
+})
+
+onBeforeRouteLeave(async () => {
+  await flushPendingSave()
+})
+
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleOutsideClick)
   if (saveTimeout.value) {
     clearTimeout(saveTimeout.value)
   }
-  if (isDirty.value) {
-    saveNote()
-  }
+  void flushPendingSave()
   editor.value?.destroy()
 })
 </script>
@@ -746,6 +845,13 @@ onBeforeUnmount(() => {
 .tiptap-editor :deep(.editor-link) {
   color: var(--accent);
   text-decoration: none;
+}
+
+.tiptap-editor :deep(.wiki-link) {
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font-weight: 500;
 }
 
 .tiptap-editor :deep(.editor-image) {

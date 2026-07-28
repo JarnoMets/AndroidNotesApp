@@ -68,6 +68,14 @@
         </svg>
         New {{ leafLabel }}
       </button>
+      <button v-else-if="item.type === 'note'" @click="handleCreateNoteInFolder">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+          <line x1="12" y1="11" x2="12" y2="17"/>
+          <line x1="9" y1="14" x2="15" y2="14"/>
+        </svg>
+        New note here
+      </button>
       <button v-if="item.type === 'folder'" @click="handleCreateFolder">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
@@ -151,6 +159,11 @@ function showContextMenu() {
 function handleCreateNote() {
   showActionsMenu.value = false
   emit('create-note', props.item.id)
+}
+
+function handleCreateNoteInFolder() {
+  showActionsMenu.value = false
+  emit('create-note', props.item.parentId)
 }
 
 function handleCreateFolder() {
