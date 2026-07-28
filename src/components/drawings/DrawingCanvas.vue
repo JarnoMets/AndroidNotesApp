@@ -756,6 +756,16 @@ function centerView() {
   emit('update:panY', viewport.clientHeight / 2 - (strokeData.value.height * z) / 2)
 }
 
+function isDrawing(): boolean {
+  return drawing || currentStroke !== null
+}
+
+function clearHistory() {
+  undoStack.value = []
+  redoStack.value = []
+  emitHistory()
+}
+
 defineExpose({
   undo,
   redo,
@@ -769,6 +779,8 @@ defineExpose({
   fitToView,
   centerView,
   redraw: schedulePaint,
+  isDrawing,
+  clearHistory,
 })
 </script>
 

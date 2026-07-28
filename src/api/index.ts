@@ -113,9 +113,10 @@ export async function getDrawing(id: string): Promise<Drawing> {
 export async function createDrawing(
   title: string,
   folderId?: string | null,
-  description?: string
+  description?: string,
+  orientation?: string,
 ): Promise<Drawing> {
-  return invoke('create_drawing', { title, folderId, description })
+  return invoke('create_drawing', { title, folderId, description, orientation })
 }
 
 export async function updateDrawing(
@@ -137,13 +138,15 @@ export async function updateDrawingStrokes(
   id: string,
   strokeData: StrokeData,
   canvasWidth?: number,
-  canvasHeight?: number
+  canvasHeight?: number,
+  orientation?: string,
 ): Promise<Drawing> {
   return invoke('update_drawing_strokes', {
     id,
     strokeData,
     canvasWidth,
     canvasHeight,
+    orientation,
   })
 }
 
@@ -167,9 +170,90 @@ export async function deleteDrawingFolder(id: string): Promise<void> {
 
 // Settings API
 export async function setApiUrl(url: string): Promise<void> {
+  localStorage.setItem('notes_api_url', url)
   return invoke('set_api_url', { url })
 }
 
 export async function getApiUrl(): Promise<string> {
-  return invoke('get_api_url')
+  const url = await invoke<string>('get_api_url')
+  localStorage.setItem('notes_api_url', url)
+  return url
+}
+
+// AI / Chat API
+export interface ChatContext {
+  activeNoteId?: string
+  activeBoardId?: string
+  activeDrawingId?: string
+  clientNow?: string
+  timezone?: string
+}
+
+export function buildChatContext(base: ChatContext = {}): ChatContext {
+  return {
+    ...base,
+    clientNow: new Date().toISOString(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }
+}
+
+export async function chatSend(message: string, context?: ChatContext): Promise<{ task_id: string }> {
+  return invoke('chat_send', { message, context: context ?? null })
+}
+
+export async function chatPollTask(taskId: string): Promise<{
+  status: string
+  result?: string | null
+  error?: string | null
+}> {
+  return invoke('chat_poll_task', { taskId })
+}
+
+export async function pollChatTask(taskId: string, timeoutMs = 300000): Promise<string> {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    const task = await chatPollTask(taskId)
+    if (task.status === 'completed' && task.result) return task.result
+    if (task.error || task.status === 'failed' || task.status === 'terminated') {
+      throw new Error(task.error || 'AI task failed')
+    }
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+  throw new Error('AI task timed out')
+}
+
+export async function convertDrawingToNote(
+  id: string,
+  imageBase64?: string | null,
+  useStoredPreview = false,
+): Promise<{ task_id: string }> {
+  return invoke('convert_drawing_to_note', {
+    id,
+    imageBase64: imageBase64 ?? null,
+    useStoredPreview,
+  })
+}
+
+export async function beautifyDrawing(
+  id: string,
+  imageBase64?: string | null,
+  useStoredPreview = false,
+  canvasWidth?: number,
+  canvasHeight?: number,
+): Promise<{ task_id: string }> {
+  return invoke('beautify_drawing', {
+    id,
+    imageBase64: imageBase64 ?? null,
+    useStoredPreview,
+    canvasWidth,
+    canvasHeight,
+  })
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer()
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+  return btoa(binary)
 }

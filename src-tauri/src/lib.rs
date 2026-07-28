@@ -42,6 +42,10 @@ pub fn run() {
             api::delete_drawing_folder,
             api::set_api_url,
             api::get_api_url,
+            api::chat_send,
+            api::chat_poll_task,
+            api::convert_drawing_to_note,
+            api::beautify_drawing,
             google_signin::native_google_sign_in,
         ])
         .setup(|app| {

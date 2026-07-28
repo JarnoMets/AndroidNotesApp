@@ -1,5 +1,5 @@
 <template>
-  <div class="drawings-shell" :class="{ 'is-tablet': isTablet, 'has-detail': !!selectedId && isTablet }">
+  <div class="drawings-shell" :class="shellClasses">
     <div class="list-pane" :class="{ 'list-hidden': !isTablet && selectedId }">
       <header class="header safe-area-top">
         <h1>Drawings</h1>
@@ -106,11 +106,19 @@ import TreeItem from '@/components/TreeItem.vue'
 import DrawingEditorView from '@/views/DrawingEditorView.vue'
 import type { TreeItem as TreeItemType } from '@/types'
 import { useIsTablet } from '@/composables/useMediaQuery'
+import { useDrawingUiStore } from '@/stores/drawingUi'
 
 const route = useRoute()
 const router = useRouter()
 const drawingsStore = useDrawingsStore()
+const drawingUi = useDrawingUiStore()
 const isTablet = useIsTablet()
+
+const shellClasses = computed(() => ({
+  'is-tablet': isTablet.value,
+  'has-detail': !!selectedId.value && isTablet.value,
+  'canvas-fullscreen': drawingUi.fullscreen,
+}))
 
 const showCreateMenu = ref(false)
 const searchQuery = ref('')
@@ -462,5 +470,13 @@ onMounted(() => {
   }
   .detail-pane { display: flex; flex-direction: column; }
   .fab { bottom: 1.5rem; }
+
+  .drawings-shell.canvas-fullscreen .list-pane {
+    display: none;
+  }
+  .drawings-shell.canvas-fullscreen .detail-pane {
+    flex: 1;
+    border-left: none;
+  }
 }
 </style>

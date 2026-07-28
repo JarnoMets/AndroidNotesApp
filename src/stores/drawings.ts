@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Drawing, DrawingFolder, DrawingsTree, StrokeData, TreeItem } from '@/types'
 import { normalizeStrokeData } from '@/utils/drawingGeometry'
+import { viewportOrientation } from '@/utils/drawingOrientation'
 import * as api from '@/api'
 
 export const useDrawingsStore = defineStore('drawings', () => {
@@ -88,7 +89,7 @@ export const useDrawingsStore = defineStore('drawings', () => {
     loading.value = true
     error.value = null
     try {
-      const drawing = await api.createDrawing(title, folderId)
+      const drawing = await api.createDrawing(title, folderId, undefined, viewportOrientation())
       drawings.value.push(drawing)
       return drawing
     } catch (e: any) {
@@ -123,11 +124,21 @@ export const useDrawingsStore = defineStore('drawings', () => {
     }
   }
 
-  async function saveStrokes(id: string, strokeData: StrokeData): Promise<boolean> {
+  async function saveStrokes(
+    id: string,
+    strokeData: StrokeData,
+    orientation?: string,
+  ): Promise<boolean> {
     saving.value = true
     error.value = null
     try {
-      const updated = await api.updateDrawingStrokes(id, strokeData, strokeData.width, strokeData.height)
+      const updated = await api.updateDrawingStrokes(
+        id,
+        strokeData,
+        strokeData.width,
+        strokeData.height,
+        orientation,
+      )
       // Keep local ink as-is — re-applying server stroke_data forces a full canvas rebuild mid-edit.
       if (currentDrawing.value?.id === id) {
         currentDrawing.value = {
@@ -145,6 +156,7 @@ export const useDrawingsStore = defineStore('drawings', () => {
           updated_at: updated.updated_at,
           canvas_width: updated.canvas_width,
           canvas_height: updated.canvas_height,
+          orientation: updated.orientation,
         }
       }
       return true

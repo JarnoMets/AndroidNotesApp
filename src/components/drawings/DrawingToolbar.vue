@@ -22,17 +22,28 @@
           @input="emit('update:color', ($event.target as HTMLInputElement).value)"
         />
       </label>
-      <label class="tool-label">
-        Width
-        <input
-          type="range"
-          min="1"
-          max="48"
-          :value="width"
-          @input="emit('update:width', Number(($event.target as HTMLInputElement).value))"
-        />
+      <div class="tool-group width-group">
+        <span class="tool-label-text">Width</span>
+        <button
+          type="button"
+          class="tool-btn width-step"
+          title="Decrease width"
+          :disabled="width <= MIN_WIDTH"
+          @click="changeWidth(-1)"
+        >
+          −
+        </button>
         <span class="width-value">{{ width }}</span>
-      </label>
+        <button
+          type="button"
+          class="tool-btn width-step"
+          title="Increase width"
+          :disabled="width >= MAX_WIDTH"
+          @click="changeWidth(1)"
+        >
+          +
+        </button>
+      </div>
     </div>
 
     <div class="tool-group">
@@ -48,13 +59,28 @@
       <button type="button" class="tool-btn" title="Zoom in" @click="emit('zoom-in')">+</button>
       <button type="button" class="tool-btn" title="Fit" @click="emit('reset-view')">Fit</button>
     </div>
+
+    <div class="tool-group ai-group">
+      <button type="button" class="tool-btn" :disabled="converting || beautifying" @click="emit('convert-full')">
+        {{ converting ? 'Converting…' : 'To note' }}
+      </button>
+      <button type="button" class="tool-btn" :disabled="converting || beautifying || !hasSelection" @click="emit('convert-selection')">
+        Selection → note
+      </button>
+      <button type="button" class="tool-btn" :disabled="converting || beautifying" @click="emit('beautify')">
+        {{ beautifying ? 'Beautifying…' : 'Beautify' }}
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { DrawingTool } from '@/types'
 
-defineProps<{
+const MIN_WIDTH = 1
+const MAX_WIDTH = 48
+
+const props = defineProps<{
   tool: DrawingTool
   color: string
   width: number
@@ -62,6 +88,9 @@ defineProps<{
   showGrid: boolean
   canUndo: boolean
   canRedo: boolean
+  converting: boolean
+  beautifying: boolean
+  hasSelection: boolean
 }>()
 
 const emit = defineEmits<{
@@ -75,7 +104,15 @@ const emit = defineEmits<{
   'zoom-in': []
   'zoom-out': []
   'reset-view': []
+  'convert-full': []
+  'convert-selection': []
+  beautify: []
 }>()
+
+function changeWidth(delta: number) {
+  const next = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, props.width + delta))
+  emit('update:width', next)
+}
 </script>
 
 <style scoped>
@@ -95,6 +132,10 @@ const emit = defineEmits<{
   align-items: center;
   gap: 0.3rem;
   flex-wrap: wrap;
+}
+
+.ai-group .tool-btn {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-primary));
 }
 
 .tool-btn {
@@ -147,6 +188,20 @@ const emit = defineEmits<{
 
 .tool-label input[type='range'] {
   width: 4.5rem;
+}
+
+.width-group {
+  gap: 0.25rem;
+}
+
+.tool-label-text {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.width-step {
+  min-width: 2rem;
+  padding: 0.4rem 0.5rem;
 }
 
 .width-value,

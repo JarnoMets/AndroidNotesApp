@@ -33,3 +33,7 @@ export function useIsTablet() {
 export function useIsPhoneLandscape() {
   return useMediaQuery(PHONE_LANDSCAPE_QUERY)
 }
+
+export function useIsLandscape() {
+  return useMediaQuery('(orientation: landscape)')
+}

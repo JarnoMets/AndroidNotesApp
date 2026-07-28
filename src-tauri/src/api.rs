@@ -607,6 +607,7 @@ pub struct Drawing {
     pub preview_filename: Option<String>,
     pub canvas_width: i32,
     pub canvas_height: i32,
+    pub orientation: String,
     pub position: i32,
     pub is_important: bool,
     #[serde(default)]
@@ -669,6 +670,7 @@ pub async fn create_drawing(
     title: String,
     folder_id: Option<String>,
     description: Option<String>,
+    orientation: Option<String>,
 ) -> Result<Drawing, String> {
     let client = get_client()?;
     let base_url = get_base_url(&state)?;
@@ -683,6 +685,7 @@ pub async fn create_drawing(
             "description": description,
             "canvas_width": 8192,
             "canvas_height": 8192,
+            "orientation": orientation.unwrap_or_else(|| "portrait".to_string()),
         }))
         .send()
         .await
@@ -768,6 +771,7 @@ pub async fn update_drawing_strokes(
     stroke_data: serde_json::Value,
     canvas_width: Option<i32>,
     canvas_height: Option<i32>,
+    orientation: Option<String>,
 ) -> Result<Drawing, String> {
     let client = get_client()?;
     let base_url = get_base_url(&state)?;
@@ -786,6 +790,9 @@ pub async fn update_drawing_strokes(
             "canvas_height".to_string(),
             serde_json::Value::Number(h.into()),
         );
+    }
+    if let Some(o) = orientation {
+        body.insert("orientation".to_string(), serde_json::Value::String(o));
     }
 
     let response = client
@@ -893,5 +900,148 @@ pub async fn delete_drawing_folder(state: State<'_, ApiState>, id: String) -> Re
         Ok(())
     } else {
         Err("Failed to delete drawing folder".to_string())
+    }
+}
+
+fn get_vision_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskIdResponse {
+    pub task_id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ChatTaskResponse {
+    pub status: String,
+    pub result: Option<String>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn chat_send(
+    state: State<'_, ApiState>,
+    message: String,
+    context: Option<serde_json::Value>,
+) -> Result<TaskIdResponse, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+
+    let body = serde_json::json!({
+        "message": message,
+        "context": context,
+    });
+
+    let response = client
+        .post(format!("{}/chat/send", base_url))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        let text = response.text().await.unwrap_or_default();
+        Err(text)
+    }
+}
+
+#[tauri::command]
+pub async fn chat_poll_task(
+    state: State<'_, ApiState>,
+    task_id: String,
+) -> Result<ChatTaskResponse, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+
+    let response = client
+        .get(format!("{}/chat/tasks/{}", base_url, task_id))
+        .header("Authorization", format!("Bearer {}", token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        Err("Failed to poll chat task".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn convert_drawing_to_note(
+    state: State<'_, ApiState>,
+    id: String,
+    image_base64: Option<String>,
+    use_stored_preview: bool,
+) -> Result<TaskIdResponse, String> {
+    let client = get_vision_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+
+    let body = serde_json::json!({
+        "image_base64": image_base64,
+        "use_stored_preview": use_stored_preview,
+        "wait": false,
+    });
+
+    let response = client
+        .post(format!("{}/drawings/{}/convert-to-note", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        let text = response.text().await.unwrap_or_default();
+        Err(text)
+    }
+}
+
+#[tauri::command]
+pub async fn beautify_drawing(
+    state: State<'_, ApiState>,
+    id: String,
+    image_base64: Option<String>,
+    use_stored_preview: bool,
+    canvas_width: Option<i32>,
+    canvas_height: Option<i32>,
+) -> Result<TaskIdResponse, String> {
+    let client = get_vision_client()?;
+    let base_url = get_base_url(&state)?;
+    let token = get_auth_header(&state).ok_or("Not authenticated")?;
+
+    let body = serde_json::json!({
+        "image_base64": image_base64,
+        "use_stored_preview": use_stored_preview,
+        "wait": false,
+        "canvas_width": canvas_width,
+        "canvas_height": canvas_height,
+    });
+
+    let response = client
+        .post(format!("{}/drawings/{}/beautify", base_url, id))
+        .header("Authorization", format!("Bearer {}", token))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if response.status().is_success() {
+        response.json().await.map_err(|e| e.to_string())
+    } else {
+        let text = response.text().await.unwrap_or_default();
+        Err(text)
     }
 }

@@ -107,6 +107,8 @@ export interface DrawingFolder {
   updated_at: string
 }
 
+export type DrawingOrientation = 'portrait' | 'landscape'
+
 export interface Drawing {
   id: string
   user_id: string
@@ -117,6 +119,7 @@ export interface Drawing {
   preview_filename: string | null
   canvas_width: number
   canvas_height: number
+  orientation?: DrawingOrientation
   position: number
   is_important: boolean
   is_urgent?: boolean

@@ -1,15 +1,17 @@
 <template>
-  <div class="app-layout" :class="{ tablet: isTablet, 'phone-landscape': isPhoneLandscape, 'fill-shell': fillHeight }">
-    <aside v-if="isTablet" class="side-nav">
+  <div class="app-layout" :class="layoutClasses">
+    <aside v-if="isTablet && !drawingUi.fullscreen" class="side-nav">
       <div class="brand">Notes</div>
       <router-link to="/notes" class="side-link" :class="{ active: isNotes }">Notes</router-link>
       <router-link to="/drawings" class="side-link" :class="{ active: isDrawings }">Drawings</router-link>
+      <router-link to="/chat" class="side-link" :class="{ active: isChat }">AI Chat</router-link>
       <router-link to="/settings" class="side-link" :class="{ active: isSettings }">Settings</router-link>
     </aside>
 
     <nav v-else-if="isPhoneLandscape && !hideChrome" class="top-nav" aria-label="Main">
       <router-link to="/notes" class="top-link" :class="{ active: isNotes }">Notes</router-link>
       <router-link to="/drawings" class="top-link" :class="{ active: isDrawings }">Drawings</router-link>
+      <router-link to="/chat" class="top-link" :class="{ active: isChat }">AI Chat</router-link>
       <router-link to="/settings" class="top-link" :class="{ active: isSettings }">Settings</router-link>
     </nav>
 
@@ -26,14 +28,24 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import BottomNav from '@/components/BottomNav.vue'
+import { useDrawingUiStore } from '@/stores/drawingUi'
 import { useIsPhoneLandscape, useIsTablet } from '@/composables/useMediaQuery'
 
 const route = useRoute()
 const isTablet = useIsTablet()
 const isPhoneLandscape = useIsPhoneLandscape()
+const drawingUi = useDrawingUiStore()
+
+const layoutClasses = computed(() => ({
+  tablet: isTablet.value,
+  'phone-landscape': isPhoneLandscape.value,
+  'fill-shell': fillHeight.value,
+  'drawing-fullscreen': drawingUi.fullscreen,
+}))
 
 const isNotes = computed(() => route.path.startsWith('/notes'))
 const isDrawings = computed(() => route.path.startsWith('/drawings'))
+const isChat = computed(() => route.path.startsWith('/chat'))
 const isSettings = computed(() => route.path.startsWith('/settings'))
 
 const hideChrome = computed(() => {
