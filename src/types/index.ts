@@ -179,3 +179,108 @@ export interface MoveRequest {
   parent_id?: string | null
   position: number
 }
+
+// Calendar / settings / overview
+export type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
+export type CalendarEventType = 'event' | 'vacation' | 'ooo'
+
+export interface WorkingHours {
+  enabled: boolean
+  start: string
+  end: string
+  days: number[]
+}
+
+export interface DailyBriefing {
+  enabled: boolean
+  time: string
+}
+
+export interface UserSettingsResponse {
+  theme: string
+  week_starts_on_monday: boolean
+  ics_calendars: Array<{
+    id: string
+    name: string
+    url: string
+    color: string
+    enabled: boolean
+  }>
+  working_hours: WorkingHours
+  timezone: string
+  daily_briefing: DailyBriefing
+}
+
+export interface UpdateSettingsRequest {
+  theme?: string
+  week_starts_on_monday?: boolean
+  working_hours?: WorkingHours
+  timezone?: string
+  daily_briefing?: DailyBriefing
+}
+
+export interface CalendarEventData {
+  title: string
+  description?: string
+  location?: string
+  start_date: string
+  start_time?: string
+  end_date: string
+  end_time?: string
+  all_day?: boolean
+  color?: string
+  recurrence?: Recurrence
+  recurrence_end_date?: string
+  event_type?: CalendarEventType
+}
+
+export interface CalendarEvent extends CalendarEventData {
+  id: string
+  user_id: string
+  event_type: CalendarEventType
+  created_at: string
+  updated_at: string
+}
+
+export interface AggregatedCalendarItem {
+  id: string
+  kind: 'event' | 'vacation' | 'ooo' | 'reminder' | 'card' | 'note' | 'drawing' | 'ics'
+  title: string
+  description?: string
+  date: string
+  time?: string
+  all_day: boolean
+  color?: string
+  metadata: Record<string, unknown>
+}
+
+export interface DailyOverview {
+  date: string
+  content: string
+  status: string
+  stale: boolean
+  fingerprint: string
+  generated_at?: string | null
+  error?: string | null
+  timezone: string
+}
+
+export const DEFAULT_WORKING_HOURS: WorkingHours = {
+  enabled: false,
+  start: '09:00',
+  end: '17:00',
+  days: [1, 2, 3, 4, 5],
+}
+
+export const DEFAULT_DAILY_BRIEFING: DailyBriefing = {
+  enabled: false,
+  time: '08:00',
+}
+
+export const DEFAULT_TIMEZONE = 'Europe/Amsterdam'
+
+export const DEFAULT_EVENT_COLORS: Record<CalendarEventType, string> = {
+  event: '#3b82f6',
+  vacation: '#22c55e',
+  ooo: '#f59e0b',
+}

@@ -4,6 +4,7 @@
       <div class="brand">Notes</div>
       <router-link to="/notes" class="side-link" :class="{ active: isNotes }">Notes</router-link>
       <router-link to="/drawings" class="side-link" :class="{ active: isDrawings }">Drawings</router-link>
+      <router-link to="/calendar" class="side-link" :class="{ active: isCalendar }">Calendar</router-link>
       <router-link to="/chat" class="side-link" :class="{ active: isChat }">AI Chat</router-link>
       <router-link to="/settings" class="side-link" :class="{ active: isSettings }">Settings</router-link>
     </aside>
@@ -11,6 +12,7 @@
     <nav v-else-if="isPhoneLandscape && !hideChrome" class="top-nav" aria-label="Main">
       <router-link to="/notes" class="top-link" :class="{ active: isNotes }">Notes</router-link>
       <router-link to="/drawings" class="top-link" :class="{ active: isDrawings }">Drawings</router-link>
+      <router-link to="/calendar" class="top-link" :class="{ active: isCalendar }">Calendar</router-link>
       <router-link to="/chat" class="top-link" :class="{ active: isChat }">AI Chat</router-link>
       <router-link to="/settings" class="top-link" :class="{ active: isSettings }">Settings</router-link>
     </nav>
@@ -49,6 +51,7 @@ const layoutClasses = computed(() => ({
 
 const isNotes = computed(() => route.path.startsWith('/notes'))
 const isDrawings = computed(() => route.path.startsWith('/drawings'))
+const isCalendar = computed(() => route.path.startsWith('/calendar'))
 const isChat = computed(() => route.path.startsWith('/chat'))
 const isSettings = computed(() => route.path.startsWith('/settings'))
 

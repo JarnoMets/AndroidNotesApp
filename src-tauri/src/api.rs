@@ -1165,3 +1165,134 @@ pub async fn beautify_drawing(
         Err(text)
     }
 }
+
+async fn auth_json(
+    state: &State<'_, ApiState>,
+    method: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let client = get_client()?;
+    let base_url = get_base_url(state)?;
+    let token = get_auth_header(state).ok_or("Not authenticated")?;
+    let url = format!("{}{}", base_url, path);
+    let mut req = match method {
+        "GET" => client.get(&url),
+        "POST" => client.post(&url),
+        "PUT" => client.put(&url),
+        "DELETE" => client.delete(&url),
+        _ => return Err("Unsupported method".into()),
+    };
+    req = req.header("Authorization", format!("Bearer {}", token));
+    if let Some(body) = body {
+        req = req.json(&body);
+    }
+    let response = req.send().await.map_err(|e| e.to_string())?;
+    if response.status().is_success() {
+        if response.status().as_u16() == 204 {
+            return Ok(serde_json::Value::Null);
+        }
+        let text = response.text().await.map_err(|e| e.to_string())?;
+        if text.trim().is_empty() {
+            return Ok(serde_json::Value::Null);
+        }
+        serde_json::from_str(&text).map_err(|e| e.to_string())
+    } else {
+        Err(response.text().await.unwrap_or_default())
+    }
+}
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, ApiState>) -> Result<serde_json::Value, String> {
+    auth_json(&state, "GET", "/settings", None).await
+}
+
+#[tauri::command]
+pub async fn update_settings(
+    state: State<'_, ApiState>,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    auth_json(&state, "PUT", "/settings", Some(body)).await
+}
+
+#[tauri::command]
+pub async fn get_daily_overview(
+    state: State<'_, ApiState>,
+    date: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let path = match date {
+        Some(d) if !d.is_empty() => format!("/overview/daily?date={}", d),
+        _ => "/overview/daily".to_string(),
+    };
+    auth_json(&state, "GET", &path, None).await
+}
+
+#[tauri::command]
+pub async fn regenerate_daily_overview(
+    state: State<'_, ApiState>,
+    date: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let path = match date {
+        Some(d) if !d.is_empty() => format!("/overview/daily/regenerate?date={}", d),
+        _ => "/overview/daily/regenerate".to_string(),
+    };
+    auth_json(&state, "POST", &path, None).await
+}
+
+#[tauri::command]
+pub async fn get_calendar_aggregate(
+    state: State<'_, ApiState>,
+    from: Option<String>,
+    to: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let mut params = Vec::new();
+    if let Some(f) = from.filter(|s| !s.is_empty()) {
+        params.push(format!("from={f}"));
+    }
+    if let Some(t) = to.filter(|s| !s.is_empty()) {
+        params.push(format!("to={t}"));
+    }
+    let path = if params.is_empty() {
+        "/calendar/aggregate".to_string()
+    } else {
+        format!("/calendar/aggregate?{}", params.join("&"))
+    };
+    auth_json(&state, "GET", &path, None).await
+}
+
+#[tauri::command]
+pub async fn get_calendar_event(
+    state: State<'_, ApiState>,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    auth_json(&state, "GET", &format!("/calendar/events/{id}"), None).await
+}
+
+#[tauri::command]
+pub async fn create_calendar_event(
+    state: State<'_, ApiState>,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    auth_json(&state, "POST", "/calendar/events", Some(body)).await
+}
+
+#[tauri::command]
+pub async fn update_calendar_event(
+    state: State<'_, ApiState>,
+    id: String,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    auth_json(
+        &state,
+        "PUT",
+        &format!("/calendar/events/{id}"),
+        Some(body),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_calendar_event(state: State<'_, ApiState>, id: String) -> Result<(), String> {
+    auth_json(&state, "DELETE", &format!("/calendar/events/{id}"), None).await?;
+    Ok(())
+}

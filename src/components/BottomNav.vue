@@ -15,6 +15,15 @@
       </svg>
       <span>Drawings</span>
     </router-link>
+    <router-link to="/calendar" class="nav-item" :class="{ active: isCalendar }">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="4" width="18" height="18" rx="2"/>
+        <line x1="16" y1="2" x2="16" y2="6"/>
+        <line x1="8" y1="2" x2="8" y2="6"/>
+        <line x1="3" y1="10" x2="21" y2="10"/>
+      </svg>
+      <span>Calendar</span>
+    </router-link>
     <router-link to="/chat" class="nav-item" :class="{ active: isChat }">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
@@ -39,6 +48,7 @@ const route = useRoute()
 
 const isNotes = computed(() => route.path.startsWith('/notes'))
 const isDrawings = computed(() => route.path.startsWith('/drawings'))
+const isCalendar = computed(() => route.path.startsWith('/calendar'))
 const isChat = computed(() => route.path.startsWith('/chat'))
 const isSettings = computed(() => route.path.startsWith('/settings'))
 </script>
@@ -63,11 +73,11 @@ const isSettings = computed(() => route.path.startsWith('/settings'))
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.2rem;
-  padding: 0.4rem 0.5rem 0.55rem;
+  gap: 0.15rem;
+  padding: 0.35rem 0.2rem 0.5rem;
   color: var(--text-muted);
   text-decoration: none;
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   font-weight: 500;
 }
 

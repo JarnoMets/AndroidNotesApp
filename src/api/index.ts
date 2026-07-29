@@ -9,6 +9,12 @@ import type {
   DrawingFolder,
   DrawingsTree,
   StrokeData,
+  UserSettingsResponse,
+  UpdateSettingsRequest,
+  DailyOverview,
+  AggregatedCalendarItem,
+  CalendarEvent,
+  CalendarEventData,
 } from '@/types'
 
 // Auth API
@@ -180,6 +186,51 @@ export async function getApiUrl(): Promise<string> {
   return url
 }
 
+// Server user settings
+export async function getSettings(): Promise<UserSettingsResponse> {
+  return invoke('get_settings')
+}
+
+export async function updateSettings(body: UpdateSettingsRequest): Promise<UserSettingsResponse> {
+  return invoke('update_settings', { body })
+}
+
+// Overview
+export async function getDailyOverview(date?: string): Promise<DailyOverview> {
+  return invoke('get_daily_overview', { date: date ?? null })
+}
+
+export async function regenerateDailyOverview(date?: string): Promise<DailyOverview> {
+  return invoke('regenerate_daily_overview', { date: date ?? null })
+}
+
+// Calendar
+export async function getCalendarAggregate(
+  from?: string,
+  to?: string,
+): Promise<AggregatedCalendarItem[]> {
+  return invoke('get_calendar_aggregate', { from: from ?? null, to: to ?? null })
+}
+
+export async function getCalendarEvent(id: string): Promise<CalendarEvent> {
+  return invoke('get_calendar_event', { id })
+}
+
+export async function createCalendarEvent(body: CalendarEventData): Promise<CalendarEvent> {
+  return invoke('create_calendar_event', { body })
+}
+
+export async function updateCalendarEvent(
+  id: string,
+  body: Partial<CalendarEventData>,
+): Promise<CalendarEvent> {
+  return invoke('update_calendar_event', { id, body })
+}
+
+export async function deleteCalendarEvent(id: string): Promise<void> {
+  return invoke('delete_calendar_event', { id })
+}
+
 // AI / Chat API
 export interface ChatContext {
   activeNoteId?: string
@@ -193,7 +244,7 @@ export function buildChatContext(base: ChatContext = {}): ChatContext {
   return {
     ...base,
     clientNow: new Date().toISOString(),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: base.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
   }
 }
 

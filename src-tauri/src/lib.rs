@@ -53,6 +53,15 @@ pub fn run() {
             api::chat_clear_memory,
             api::convert_drawing_to_note,
             api::beautify_drawing,
+            api::get_settings,
+            api::update_settings,
+            api::get_daily_overview,
+            api::regenerate_daily_overview,
+            api::get_calendar_aggregate,
+            api::get_calendar_event,
+            api::create_calendar_event,
+            api::update_calendar_event,
+            api::delete_calendar_event,
             google_signin::native_google_sign_in,
         ])
         .setup(|app| {
