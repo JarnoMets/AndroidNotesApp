@@ -12,6 +12,17 @@
         <span class="header-title">{{ isEditing ? 'Editing' : 'Note' }}</span>
       </div>
       <div class="header-actions">
+        <button
+          type="button"
+          class="icon-btn"
+          :class="{ active: showAiHelper }"
+          title="AI helper"
+          @click="toggleAiHelper"
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+        </button>
         <button v-if="!isEditing" class="icon-btn" @click="startEditing">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
@@ -217,6 +228,12 @@
         </div>
       </div>
     </div>
+
+    <ChatHelperSheet
+      :visible="showAiHelper"
+      :entity-label="currentNote ? `Note: ${currentNote.title || 'Untitled'}` : undefined"
+      @close="showAiHelper = false"
+    />
   </div>
 </template>
 
@@ -236,6 +253,8 @@ import TextAlign from '@tiptap/extension-text-align'
 import TaskList from '@tiptap/extension-task-list'
 import { Markdown } from '@tiptap/markdown'
 import { useNotesStore } from '@/stores/notes'
+import { useChatStore } from '@/stores/chat'
+import ChatHelperSheet from '@/components/chat/ChatHelperSheet.vue'
 import { WikiLink } from '@/extensions/WikiLink'
 import { TaskItemWithTodoId, applyTodoIdsToEditor } from '@/extensions/TaskItemWithTodoId'
 import {
@@ -254,8 +273,10 @@ defineProps<{
 const router = useRouter()
 const route = useRoute()
 const notesStore = useNotesStore()
+const chatStore = useChatStore()
 
 const showMenu = ref(false)
+const showAiHelper = ref(false)
 const showRenameModal = ref(false)
 const showDeleteModal = ref(false)
 const isEditing = ref(false)
@@ -279,6 +300,14 @@ const readModeHtml = computed(() => {
 })
 
 const currentNote = computed(() => notesStore.currentNote)
+
+function toggleAiHelper() {
+  showAiHelper.value = !showAiHelper.value
+  showMenu.value = false
+  if (showAiHelper.value && currentNote.value?.id) {
+    chatStore.setEntityContext({ activeNoteId: currentNote.value.id })
+  }
+}
 const noteId = computed(() => route.params.id as string)
 
 const editor = useEditor({
@@ -643,6 +672,11 @@ onBeforeUnmount(() => {
 
 .icon-btn:hover {
   background: var(--bg-hover);
+}
+
+.icon-btn.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .done-btn {

@@ -4,7 +4,9 @@ import {
   sendNotification,
   cancel,
   Schedule,
+  onAction,
 } from '@tauri-apps/plugin-notification'
+import type { PluginListener } from '@tauri-apps/api/core'
 import * as api from '@/api'
 import { useSettingsStore } from '@/stores/settings'
 import type { AggregatedCalendarItem, DailyOverview } from '@/types'
@@ -13,6 +15,12 @@ import type { AggregatedCalendarItem, DailyOverview } from '@/types'
 export const BRIEFING_NOTIFICATION_ID = 42001
 
 const EXTRA_BRIEFING = 'briefing=today'
+
+function truncate(text: string, max = 220): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return t
+  return `${t.slice(0, max - 1)}…`
+}
 
 function todayYmd(timeZone: string): string {
   try {
@@ -28,42 +36,12 @@ function todayYmd(timeZone: string): string {
   }
 }
 
-function nextTriggerDate(timeHhMm: string, timeZone: string): Date {
-  const [hh, mm] = timeHhMm.split(':').map((x) => parseInt(x, 10))
-  const hour = Number.isFinite(hh) ? hh : 8
-  const minute = Number.isFinite(mm) ? mm : 0
-
-  // Build "now" parts in user TZ, then construct the next local wall-clock fire in that TZ.
-  const now = new Date()
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
-  const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]))
-  const y = parseInt(parts.year, 10)
-  const mo = parseInt(parts.month, 10)
-  const d = parseInt(parts.day, 10)
-  const curH = parseInt(parts.hour, 10)
-  const curM = parseInt(parts.minute, 10)
-
-  // Approximate: treat user-local Y-M-D H:M as if in the device local zone for Schedule.at.
-  // Accurate enough when device TZ matches settings timezone (recommended).
-  let trigger = new Date(y, mo - 1, d, hour, minute, 0, 0)
-  if (curH > hour || (curH === hour && curM >= minute)) {
-    trigger = new Date(y, mo - 1, d + 1, hour, minute, 0, 0)
+function parseHhMm(timeHhMm: string): { hour: number; minute: number } {
+  const [hh, mm] = (timeHhMm || '08:00').split(':').map((x) => parseInt(x, 10))
+  return {
+    hour: Number.isFinite(hh) && hh >= 0 && hh < 24 ? hh : 8,
+    minute: Number.isFinite(mm) && mm >= 0 && mm < 60 ? mm : 0,
   }
-  return trigger
-}
-
-function truncate(text: string, max = 220): string {
-  const t = text.replace(/\s+/g, ' ').trim()
-  if (t.length <= max) return t
-  return `${t.slice(0, max - 1)}…`
 }
 
 function buildBody(overview: DailyOverview | null, items: AggregatedCalendarItem[]): string {
@@ -134,20 +112,32 @@ export async function syncDailyBriefingNotification(): Promise<string> {
 
   await cancelDailyBriefingNotification()
 
-  const trigger = nextTriggerDate(briefing.time || '08:00', tz)
+  const { hour, minute } = parseHhMm(briefing.time)
+  const body = buildBody(overview, Array.isArray(items) ? items : [])
+
   try {
-    await sendNotification({
+    // Prefer next exact fire so body can be refreshed on each app open/reschedule.
+    const now = new Date()
+    const trigger = new Date(now)
+    trigger.setHours(hour, minute, 0, 0)
+    if (trigger.getTime() <= now.getTime()) {
+      trigger.setDate(trigger.getDate() + 1)
+    }
+
+    sendNotification({
       id: BRIEFING_NOTIFICATION_ID,
       title: "Today’s briefing",
-      body: buildBody(overview, Array.isArray(items) ? items : []),
+      body,
+      largeBody: body,
       schedule: Schedule.at(trigger, false, true),
       extra: { deepLink: EXTRA_BRIEFING },
+      autoCancel: true,
     })
   } catch (e) {
     return e instanceof Error ? e.message : 'Failed to schedule notification'
   }
 
-  return `Scheduled for ${trigger.toLocaleString()}`
+  return `Scheduled daily at ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} (next refresh on app open)`
 }
 
 export function briefingDeepLinkFromNotificationExtra(extra: unknown): boolean {
@@ -155,4 +145,22 @@ export function briefingDeepLinkFromNotificationExtra(extra: unknown): boolean {
   const record = extra as Record<string, unknown>
   const deep = record.deepLink ?? record.deep_link
   return deep === EXTRA_BRIEFING || deep === 'today'
+}
+
+/** Listen for notification taps that should open the daily briefing chat. */
+export async function listenForBriefingNotification(
+  onBriefing: () => void,
+): Promise<PluginListener | null> {
+  try {
+    return await onAction((notification) => {
+      if (
+        notification.id === BRIEFING_NOTIFICATION_ID ||
+        briefingDeepLinkFromNotificationExtra(notification.extra)
+      ) {
+        onBriefing()
+      }
+    })
+  } catch {
+    return null
+  }
 }

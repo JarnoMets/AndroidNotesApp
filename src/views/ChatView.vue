@@ -71,11 +71,15 @@
 
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { markdownToHtml } from '@/utils/chatMarkdown'
 
 const chat = useChatStore()
+const route = useRoute()
+const router = useRouter()
 const messagesEl = ref<HTMLElement | null>(null)
+const briefingStarted = ref(false)
 
 function shortId(id: string): string {
   return id.length > 10 ? `${id.slice(0, 8)}…` : id
@@ -95,12 +99,31 @@ function scrollBottom() {
   })
 }
 
+async function maybeStartBriefing() {
+  if (route.query.briefing !== 'today' || briefingStarted.value || chat.loading) return
+  briefingStarted.value = true
+  try {
+    await chat.startDailyBriefing()
+  } finally {
+    const q = { ...route.query }
+    delete q.briefing
+    await router.replace({ path: '/chat', query: q })
+  }
+}
+
 watch(() => chat.messages.length, scrollBottom)
 watch(() => chat.loading, scrollBottom)
+watch(
+  () => route.query.briefing,
+  () => {
+    void maybeStartBriefing()
+  },
+)
 
-onMounted(() => {
-  void chat.init()
+onMounted(async () => {
+  await chat.init()
   scrollBottom()
+  await maybeStartBriefing()
 })
 </script>
 

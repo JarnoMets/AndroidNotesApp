@@ -27,20 +27,41 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import BottomNav from '@/components/BottomNav.vue'
 import { useDrawingUiStore } from '@/stores/drawingUi'
 import { useChatStore } from '@/stores/chat'
+import { useSettingsStore } from '@/stores/settings'
 import { useRealtimeSync } from '@/composables/useRealtimeSync'
 import { useIsPhoneLandscape, useIsTablet } from '@/composables/useMediaQuery'
+import {
+  listenForBriefingNotification,
+  syncDailyBriefingNotification,
+} from '@/composables/useDailyBriefing'
+import type { PluginListener } from '@tauri-apps/api/core'
 
 const route = useRoute()
+const router = useRouter()
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 useRealtimeSync()
 const isTablet = useIsTablet()
 const isPhoneLandscape = useIsPhoneLandscape()
 const drawingUi = useDrawingUiStore()
+
+let briefingListener: PluginListener | null = null
+let briefingInFlight = false
+
+async function openBriefingChat() {
+  if (briefingInFlight) return
+  briefingInFlight = true
+  try {
+    await router.push({ path: '/chat', query: { briefing: 'today' } })
+  } finally {
+    briefingInFlight = false
+  }
+}
 
 const layoutClasses = computed(() => ({
   tablet: isTablet.value,
@@ -73,6 +94,33 @@ watch(
   () => chatStore.updateContextFromRoute(route),
   { immediate: true },
 )
+
+onMounted(async () => {
+  try {
+    await settingsStore.load()
+    await syncDailyBriefingNotification()
+  } catch {
+    // settings optional until authenticated session is warm
+  }
+  const listener = await listenForBriefingNotification(() => {
+    void openBriefingChat()
+  })
+  briefingListener = listener
+
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') {
+      void syncDailyBriefingNotification()
+    }
+  }
+  document.addEventListener('visibilitychange', onVisible)
+  ;(window as unknown as { __briefingVisibility?: () => void }).__briefingVisibility = onVisible
+})
+
+onUnmounted(() => {
+  void briefingListener?.unregister()
+  const onVisible = (window as unknown as { __briefingVisibility?: () => void }).__briefingVisibility
+  if (onVisible) document.removeEventListener('visibilitychange', onVisible)
+})
 </script>
 
 <style scoped>

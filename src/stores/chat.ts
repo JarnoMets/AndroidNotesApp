@@ -3,6 +3,8 @@ import { ref, computed } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import * as api from '@/api'
 import type { ChatContext, ChatSessionSummary } from '@/api'
+import { useSettingsStore } from '@/stores/settings'
+import type { AggregatedCalendarItem } from '@/types'
 
 export interface ChatMessage {
   id: string
@@ -64,6 +66,10 @@ export const useChatStore = defineStore('chat', () => {
     if (route.path.startsWith('/drawings/') && route.params.id) {
       context.value = { ...context.value, activeDrawingId: route.params.id as string }
     }
+  }
+
+  function setEntityContext(patch: Partial<ChatContext>) {
+    context.value = { ...context.value, ...patch }
   }
 
   async function loadSessions() {
@@ -141,9 +147,13 @@ export const useChatStore = defineStore('chat', () => {
 
     try {
       const sessionId = await ensureSession()
+      const settings = useSettingsStore()
       const { task_id, session_id } = await api.chatSend(
         message,
-        api.buildChatContext({ ...context.value }),
+        api.buildChatContext({
+          ...context.value,
+          timezone: settings.effectiveTimezone,
+        }),
         sessionId,
       )
       activeSessionId.value = session_id
@@ -177,6 +187,59 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /** Open a fresh chat and send today's schedule/overview as context. */
+  async function startDailyBriefing() {
+    const settings = useSettingsStore()
+    if (!settings.loaded) {
+      try {
+        await settings.load()
+      } catch {
+        // continue
+      }
+    }
+    const tz = settings.effectiveTimezone
+    const date = (() => {
+      try {
+        return new Intl.DateTimeFormat('en-CA', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date())
+      } catch {
+        const d = new Date()
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      }
+    })()
+
+    let overviewText = ''
+    let agendaLines: string[] = []
+    try {
+      const [overview, items] = await Promise.all([
+        api.getDailyOverview(date).catch(() => null),
+        api.getCalendarAggregate(date, date).catch(() => [] as AggregatedCalendarItem[]),
+      ])
+      if (overview?.content?.trim()) overviewText = overview.content.trim()
+      agendaLines = (Array.isArray(items) ? items : []).map((i) => {
+        const when = i.all_day ? 'all-day' : i.time || ''
+        return `- [${i.kind}] ${when ? `${when} ` : ''}${i.title}`
+      })
+    } catch {
+      // still start a chat
+    }
+
+    const prompt = [
+      `Brief me on today (${date}) and help me plan. Use calendar tools if you need fresher data.`,
+      overviewText ? `\nCached daily overview:\n${overviewText}` : '',
+      agendaLines.length ? `\nSchedule snapshot:\n${agendaLines.join('\n')}` : '\n(No schedule items loaded.)',
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+    await createSession()
+    await send(prompt)
+  }
+
   async function init() {
     await Promise.all([loadSessions(), loadMemory()])
     if (sessions.value.length > 0 && !activeSessionId.value) {
@@ -205,5 +268,7 @@ export const useChatStore = defineStore('chat', () => {
     loadSessions,
     init,
     updateContextFromRoute,
+    setEntityContext,
+    startDailyBriefing,
   }
 })
