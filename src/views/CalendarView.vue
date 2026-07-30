@@ -10,6 +10,7 @@ import type {
   Recurrence,
 } from '@/types'
 import { DEFAULT_EVENT_COLORS } from '@/types'
+import { markdownToHtml } from '@/utils/chatMarkdown'
 
 const settings = useSettingsStore()
 
@@ -24,6 +25,17 @@ const editingId = ref<string | null>(null)
 const saving = ref(false)
 
 const form = ref(emptyForm('event'))
+
+const overviewHtml = computed(() => {
+  const content = overview.value?.content?.trim()
+  if (!content) return ''
+  return markdownToHtml(content)
+})
+
+const overviewHeading = computed(() => {
+  if (selectedDate.value === todayLocal()) return "Today’s overview"
+  return `Overview · ${selectedDate.value}`
+})
 
 const dayItems = computed(() =>
   items.value
@@ -252,14 +264,19 @@ onMounted(() => {
 
     <section v-if="overview" class="overview-card" :class="{ stale: overview.stale || overview.status !== 'ready' }">
       <div class="overview-head">
-        <h2>Today’s overview</h2>
+        <h2>{{ overviewHeading }}</h2>
         <button type="button" class="text-btn" :disabled="overview.status === 'generating'" @click="regenerateOverview">
           {{ overview.status === 'generating' ? 'Generating…' : 'Refresh' }}
         </button>
       </div>
       <p v-if="overview.status === 'generating'" class="muted">Generating…</p>
       <p v-else-if="overview.error" class="error-text">{{ overview.error }}</p>
-      <p v-else class="overview-body">{{ overview.content || 'No overview yet.' }}</p>
+      <div
+        v-else-if="overviewHtml"
+        class="overview-body markdown-body"
+        v-html="overviewHtml"
+      />
+      <p v-else class="overview-body">No overview yet.</p>
       <p v-if="overview.stale" class="muted small">Updating in background…</p>
     </section>
 
@@ -456,12 +473,49 @@ onMounted(() => {
 .overview-head h2 { margin: 0; font-size: 0.95rem; }
 .overview-body {
   margin: 0;
-  white-space: pre-wrap;
   font-size: 0.85rem;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--text-primary);
-  max-height: 8rem;
+  max-height: 10rem;
   overflow: auto;
+}
+
+.overview-body.markdown-body :deep(p) {
+  margin: 0 0 0.45rem;
+}
+
+.overview-body.markdown-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.overview-body.markdown-body :deep(ul),
+.overview-body.markdown-body :deep(ol) {
+  margin: 0 0 0.45rem;
+  padding-left: 1.2rem;
+}
+
+.overview-body.markdown-body :deep(li) {
+  margin: 0.15rem 0;
+}
+
+.overview-body.markdown-body :deep(h1),
+.overview-body.markdown-body :deep(h2),
+.overview-body.markdown-body :deep(h3),
+.overview-body.markdown-body :deep(h4) {
+  margin: 0.35rem 0 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.overview-body.markdown-body :deep(strong) {
+  font-weight: 650;
+}
+
+.overview-body.markdown-body :deep(code) {
+  font-size: 0.8em;
+  padding: 0.05rem 0.25rem;
+  border-radius: 4px;
+  background: var(--bg-primary);
 }
 .muted { color: var(--text-muted); margin: 0; }
 .small { font-size: 0.75rem; margin-top: 0.35rem; }

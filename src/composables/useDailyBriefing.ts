@@ -16,22 +16,50 @@ export const BRIEFING_NOTIFICATION_ID = 42001
 
 const EXTRA_BRIEFING = 'briefing=today'
 
-function truncate(text: string, max = 220): string {
-  const t = text.replace(/\s+/g, ' ').trim()
+/** Strip markdown / noise so notification text stays readable (no ** or #). */
+export function plainTextFromMarkdown(text: string, max = 280): string {
+  let t = text
+    .replace(/\r\n/g, '\n')
+    // fenced code
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    // headings / bold / italic / links / images
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/_([^_]+)_/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^>\s+/gm, '')
+    .replace(/^[-*+]\s+/gm, '• ')
+    .replace(/^\d+\.\s+/gm, '• ')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim()
+
+  // Collapse to a few short lines for the shade
+  const lines = t
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 6)
+  t = lines.join('\n')
+
   if (t.length <= max) return t
-  return `${t.slice(0, max - 1)}…`
+  return `${t.slice(0, max - 1).trimEnd()}…`
 }
 
-function todayYmd(timeZone: string): string {
+function todayYmd(timeZone: string, at: Date = new Date()): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date())
+    }).format(at)
   } catch {
-    const d = new Date()
+    const d = at
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   }
 }
@@ -44,18 +72,41 @@ function parseHhMm(timeHhMm: string): { hour: number; minute: number } {
   }
 }
 
-function buildBody(overview: DailyOverview | null, items: AggregatedCalendarItem[]): string {
-  if (overview?.status === 'ready' && overview.content?.trim()) {
-    return truncate(overview.content)
+/** Next local wall-clock fire for HH:MM (device local; keep device TZ ≈ settings TZ). */
+function nextTrigger(hour: number, minute: number, from: Date = new Date()): Date {
+  const trigger = new Date(from)
+  trigger.setSeconds(0, 0)
+  trigger.setHours(hour, minute, 0, 0)
+  if (trigger.getTime() <= from.getTime()) {
+    trigger.setDate(trigger.getDate() + 1)
   }
-  if (items.length) {
-    const lines = items.slice(0, 5).map((i) => {
+  return trigger
+}
+
+function buildBody(
+  fireDate: string,
+  overview: DailyOverview | null,
+  items: AggregatedCalendarItem[],
+): string {
+  // Only use AI overview when it matches the day the notification will fire.
+  if (
+    overview?.status === 'ready' &&
+    overview.content?.trim() &&
+    overview.date === fireDate
+  ) {
+    return plainTextFromMarkdown(overview.content)
+  }
+
+  const dayItems = (Array.isArray(items) ? items : []).filter((i) => i.date === fireDate)
+  if (dayItems.length) {
+    const lines = dayItems.slice(0, 5).map((i) => {
       const when = i.all_day ? 'All day' : i.time || ''
       return `• ${when ? `${when} ` : ''}${i.title}`.trim()
     })
-    return truncate(lines.join('\n'))
+    return plainTextFromMarkdown(lines.join('\n'))
   }
-  return 'Tap for today’s plan'
+
+  return 'Tap to open today’s briefing'
 }
 
 export async function cancelDailyBriefingNotification(): Promise<void> {
@@ -98,13 +149,16 @@ export async function syncDailyBriefingNotification(): Promise<string> {
   }
 
   const tz = settings.effectiveTimezone
-  const date = todayYmd(tz)
+  const { hour, minute } = parseHhMm(briefing.time)
+  const trigger = nextTrigger(hour, minute)
+  const fireDate = todayYmd(tz, trigger)
+
   let overview: DailyOverview | null = null
   let items: AggregatedCalendarItem[] = []
   try {
     ;[overview, items] = await Promise.all([
-      api.getDailyOverview(date).catch(() => null),
-      api.getCalendarAggregate(date, date).catch(() => []),
+      api.getDailyOverview(fireDate).catch(() => null),
+      api.getCalendarAggregate(fireDate, fireDate).catch(() => []),
     ])
   } catch {
     // use fallbacks
@@ -112,32 +166,25 @@ export async function syncDailyBriefingNotification(): Promise<string> {
 
   await cancelDailyBriefingNotification()
 
-  const { hour, minute } = parseHhMm(briefing.time)
-  const body = buildBody(overview, Array.isArray(items) ? items : [])
+  const body = buildBody(fireDate, overview, Array.isArray(items) ? items : [])
+  const titleDate = fireDate.slice(5).replace('-', '/') // MM/DD-ish
+  const title = `Briefing ${titleDate}`
 
   try {
-    // Prefer next exact fire so body can be refreshed on each app open/reschedule.
-    const now = new Date()
-    const trigger = new Date(now)
-    trigger.setHours(hour, minute, 0, 0)
-    if (trigger.getTime() <= now.getTime()) {
-      trigger.setDate(trigger.getDate() + 1)
-    }
-
     sendNotification({
       id: BRIEFING_NOTIFICATION_ID,
-      title: "Today’s briefing",
+      title,
       body,
       largeBody: body,
       schedule: Schedule.at(trigger, false, true),
-      extra: { deepLink: EXTRA_BRIEFING },
+      extra: { deepLink: EXTRA_BRIEFING, date: fireDate },
       autoCancel: true,
     })
   } catch (e) {
     return e instanceof Error ? e.message : 'Failed to schedule notification'
   }
 
-  return `Scheduled daily at ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} (next refresh on app open)`
+  return `Scheduled for ${fireDate} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 }
 
 export function briefingDeepLinkFromNotificationExtra(extra: unknown): boolean {
